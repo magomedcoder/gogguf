@@ -37,12 +37,13 @@ func samplerConfigFrom(topP, temperature *float64, seed *int64) sampler.Config {
 
 func baseGenerateParams(maxTokens, maxCompletionTokens int, topP, temperature *float64, seed *int64, frequencyPenalty, presencePenalty *float64, bias map[int]float32, stops []string) runtime.GenerateParams {
 	return runtime.GenerateParams{
-		MaxTokens:       maxNewTokens(maxTokens, maxCompletionTokens),
-		Sampler:         sampler.New(samplerConfigFrom(topP, temperature, seed)),
-		RepeatPenalty:   frequencyPenaltyToRepeat(frequencyPenalty),
-		RepeatLastN:     64,
-		PresencePenalty: presencePenaltyValue(presencePenalty),
-		LogitBias:       bias,
-		Stop:            stops,
+		MaxTokens:        maxNewTokens(maxTokens, maxCompletionTokens),
+		Sampler:          sampler.New(samplerConfigFrom(topP, temperature, seed)),
+		RepeatPenalty:    1, // llama.cpp-style repeat is CLI-only; API uses OpenAI FrequencyPenalty
+		RepeatLastN:      64,
+		PresencePenalty:  presencePenaltyValue(presencePenalty),
+		FrequencyPenalty: presencePenaltyValue(frequencyPenalty), // same −2..2 clamp as presence
+		LogitBias:        bias,
+		Stop:             stops,
 	}
 }

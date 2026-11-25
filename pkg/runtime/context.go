@@ -11,16 +11,17 @@ import (
 
 // GenerateParams holds generation parameters.
 type GenerateParams struct {
-	MaxTokens       int
-	Sampler         sampler.Func
-	RepeatPenalty   float32 // 1.0 = disabled
-	RepeatLastN     int     // history window for penalty (0 = 64)
-	PresencePenalty float32 // OpenAI presence_penalty; 0 = disabled
-	LogitBias       map[int]float32
-	Stop            []string
-	OnToken         func(tokenID int) bool
-	Logprobs        bool // record per-token logprobs during GenerateSteps
-	TopLogprobs     int  // 0..20; number of alternatives per token when Logprobs
+	MaxTokens        int
+	Sampler          sampler.Func
+	RepeatPenalty    float32 // 1.0 = disabled (llama.cpp-style; CLI --repeat-penalty)
+	RepeatLastN      int     // history window for repeat penalty (0 = 64)
+	PresencePenalty  float32 // OpenAI presence_penalty; 0 = disabled
+	FrequencyPenalty float32 // OpenAI frequency_penalty; 0 = disabled (logit -= count*penalty)
+	LogitBias        map[int]float32
+	Stop             []string
+	OnToken          func(tokenID int) bool
+	Logprobs         bool // record per-token logprobs during GenerateSteps
+	TopLogprobs      int  // 0..20; number of alternatives per token when Logprobs
 }
 
 // TokenLogprob is OpenAI-style logprob info for one generated token.

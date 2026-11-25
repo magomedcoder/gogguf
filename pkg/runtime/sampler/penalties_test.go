@@ -14,6 +14,34 @@ func TestApplyPresencePenalty(t *testing.T) {
 	}
 }
 
+func TestApplyFrequencyPenalty(t *testing.T) {
+	logits := []float32{2, 1, 3}
+	ApplyFrequencyPenalty(logits, []int{2, 2, 2}, 0.5)
+	if logits[2] != 1.5 { // 3 - 3*0.5
+		t.Fatalf("frequency: logits[2]=%v, want 1.5", logits[2])
+	}
+	if logits[0] != 2 || logits[1] != 1 {
+		t.Fatalf("unseen tokens must not change: %v", logits)
+	}
+
+	// penalty == 0 is a no-op
+	before := []float32{1, 2, 3}
+	got := append([]float32(nil), before...)
+	ApplyFrequencyPenalty(got, []int{0, 0}, 0)
+	for i := range before {
+		if got[i] != before[i] {
+			t.Fatalf("penalty=0: logits[%d]=%v, want %v", i, got[i], before[i])
+		}
+	}
+
+	// negative penalty boosts frequent tokens
+	logits = []float32{0, 0, 0}
+	ApplyFrequencyPenalty(logits, []int{1, 1}, -1)
+	if logits[1] != 2 {
+		t.Fatalf("negative frequency: logits[1]=%v, want 2", logits[1])
+	}
+}
+
 func TestApplyLogitBias(t *testing.T) {
 	logits := []float32{0, 1, 2}
 	ApplyLogitBias(logits, map[int]float32{1: 5, 9: 1})

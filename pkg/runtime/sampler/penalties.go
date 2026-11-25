@@ -22,6 +22,26 @@ func ApplyPresencePenalty(logits []float32, history []int, penalty float32) {
 	}
 }
 
+// ApplyFrequencyPenalty subtracts count(token)*penalty from each logit (OpenAI frequency_penalty).
+// penalty == 0 - no change; counts are over the full history (same scope as presence).
+func ApplyFrequencyPenalty(logits []float32, history []int, penalty float32) {
+	if penalty == 0 || len(logits) == 0 || len(history) == 0 {
+		return
+	}
+
+	counts := make(map[int]int, len(history))
+	for _, id := range history {
+		if id < 0 || id >= len(logits) {
+			continue
+		}
+		counts[id]++
+	}
+
+	for id, n := range counts {
+		logits[id] -= float32(n) * penalty
+	}
+}
+
 // ApplyLogitBias adds OpenAI-style logit_bias offsets (token id -> delta).
 func ApplyLogitBias(logits []float32, bias map[int]float32) {
 	if len(bias) == 0 || len(logits) == 0 {

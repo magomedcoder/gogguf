@@ -79,8 +79,8 @@ Embeddings не делают `Reset()` чужого chat KV: после embeddin
 | `max_completion_tokens` | int           | -            | алиас `max_tokens` (предпочтителен в OpenAI)                                                   |
 | `temperature`           | float         | `0`          | `0` = greedy                                                                                   |
 | `top_p`                 | float         | `1`          | nucleus sampling                                                                               |
-| `frequency_penalty`     | float         | `0`          | при `> 0` мапится во внутренний repeat penalty                                                 |
-| `presence_penalty`      | float         | `0`          | OpenAI presence penalty (−2...2)                                                               |
+| `frequency_penalty`     | float         | `0`          | OpenAI frequency: `logit -= count(token)*penalty` (−2...2); не CLI `--repeat-penalty`          |
+| `presence_penalty`      | float         | `0`          | OpenAI presence: вычесть один раз, если токен уже был (−2...2)                                 |
 | `n`                     | int           | `1`          | только `1` (`n > 1` -> 400)                                                                    |
 | `stop`                  | string/array  | -            | стоп-последовательности                                                                        |
 | `stream`                | bool          | `false`      | SSE (`data: [DONE]` в конце)                                                                   |

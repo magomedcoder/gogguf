@@ -200,20 +200,6 @@ func openaiFinishReason(hasToolCalls bool, genStop string) string {
 	return "stop"
 }
 
-// frequencyPenaltyToRepeat maps OpenAI frequency_penalty (-2..2) to repeat_penalty (>=1).
-func frequencyPenaltyToRepeat(p *float64) float32 {
-	if p == nil || *p <= 0 {
-		return 1
-	}
-
-	v := 1 + float32(*p)
-	if v > 2 {
-		return 2
-	}
-
-	return v
-}
-
 func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed", "invalid_request_error")

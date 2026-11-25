@@ -79,8 +79,8 @@ Same object as in the list, or `404` if the id does not match the loaded model.
 | `max_completion_tokens` | int           | -         | alias for `max_tokens` (preferred by OpenAI)                                                            |
 | `temperature`           | float         | `0`       | `0` = greedy                                                                                            |
 | `top_p`                 | float         | `1`       | nucleus sampling                                                                                        |
-| `frequency_penalty`     | float         | `0`       | mapped to internal repeat penalty when `> 0`                                                            |
-| `presence_penalty`      | float         | `0`       | OpenAI-style presence penalty (−2...2)                                                                  |
+| `frequency_penalty`     | float         | `0`       | OpenAI frequency: `logit -= count(token)*penalty` (−2...2); not CLI `--repeat-penalty`                  |
+| `presence_penalty`      | float         | `0`       | OpenAI presence: subtract once if token seen (−2...2)                                                   |
 | `n`                     | int           | `1`       | only `1` supported (`n > 1` -> 400)                                                                     |
 | `stop`                  | string/array  | -         | stop sequences                                                                                          |
 | `stream`                | bool          | `false`   | SSE streaming (`data: [DONE]` at end)                                                                   |

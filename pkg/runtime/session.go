@@ -63,7 +63,7 @@ func (s *GenerationSession) DecodeStepWith(params GenerateParams) (int, error) {
 		samp = sampler.Greedy
 	}
 
-	pureGreedy := sampler.IsGreedy(samp) && !params.Logprobs && !(params.RepeatPenalty > 0 && params.RepeatPenalty != 1) && params.PresencePenalty == 0 && len(params.LogitBias) == 0
+	pureGreedy := sampler.IsGreedy(samp) && !params.Logprobs && !(params.RepeatPenalty > 0 && params.RepeatPenalty != 1) && params.PresencePenalty == 0 && params.FrequencyPenalty == 0 && len(params.LogitBias) == 0
 
 	var next int
 	if pureGreedy && s.deviceGreedyOK {
@@ -123,8 +123,9 @@ func (s *GenerationSession) DecodeStepWith(params GenerateParams) (int, error) {
 func (s *GenerationSession) prepareLogits(params GenerateParams) []float32 {
 	needRepeat := params.RepeatPenalty > 0 && params.RepeatPenalty != 1
 	needPresence := params.PresencePenalty != 0
+	needFrequency := params.FrequencyPenalty != 0
 	needBias := len(params.LogitBias) > 0
-	if !needRepeat && !needPresence && !needBias {
+	if !needRepeat && !needPresence && !needFrequency && !needBias {
 		return s.logits
 	}
 
@@ -138,6 +139,10 @@ func (s *GenerationSession) prepareLogits(params GenerateParams) []float32 {
 	hist := s.tokenHistoryView()
 	if needPresence {
 		sampler.ApplyPresencePenalty(s.logitsBuf, hist, params.PresencePenalty)
+	}
+
+	if needFrequency {
+		sampler.ApplyFrequencyPenalty(s.logitsBuf, hist, params.FrequencyPenalty)
 	}
 
 	if needRepeat {
