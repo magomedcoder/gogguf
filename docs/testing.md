@@ -74,6 +74,25 @@ curl -L -o models/Llama-3.2-1B-Instruct-Q8_0.gguf https://huggingface.co/bartows
 curl -L -o models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.2-GGUF/resolve/main/mistral-7b-instruct-v0.2.Q4_K_M.gguf
 ```
 
+## Native tools (chat)
+
+Unit coverage (no GGUF): `go test ./pkg/chat/ ./pkg/server/` - validation, `tool_choice=none`, Jinja fail-loud with tools, Qwen-style `tool_use` golden in `pkg/chat/testdata/`, HTTP 400 for bad `tools`/`tool_choice`, stream `delta.tool_calls` JSON shape.
+
+Manual curl against a running server (see [api.md](api.md) for the full body):
+
+```bash
+# serve a tool-capable Instruct GGUF, then:
+curl -s 127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Weather in Moscow?"}],"max_tokens":128,"tools":[{"type":"function","function":{"name":"get_weather","parameters":{"type":"object","properties":{"location":{"type":"string"}}}}}],"tool_choice":"auto","parallel_tool_calls":false}'
+
+curl -N 127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Weather in Moscow?"}],"max_tokens":128,"stream":true,"tools":[{"type":"function","function":{"name":"get_weather","parameters":{"type":"object"}}}],"tool_choice":"auto"}'
+```
+
+Optional compare with llama.cpp (same GGUF, same messages/tools JSON): run `llama-cli` / `llama-server` with `--jinja` and check that both surfaces emit a `get_weather` tool call (exact prompt bytes may differ; compare parseable `tool_calls` / `<tool_call>`). Prompt-only golden without a live binary: `TestFormatMessagesQwenToolUseGolden`.
+
 ## Regenerating Qwen3 fixtures
 
 ```bash

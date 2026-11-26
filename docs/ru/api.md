@@ -91,9 +91,17 @@ Embeddings не делают `Reset()` чужого chat KV: после embeddin
 | `response_format`       | object        | -            | `text` / `json_object` (`json_schema` -> 400)                                                  |
 | `logprobs`              | bool          | `false`      | logprobs в `choices[0].logprobs` (non-stream: весь список; stream: один entry на content-чанк) |
 | `top_logprobs`          | int           | `0`          | `0..20` альтернатив (нужен `logprobs=true`; работает со stream)                                |
-| `tools`                 | array         | -            | описания инструментов                                                                          |
-| `tool_choice`           | string/object | `auto`       | `auto` / `none` / `required` / по имени                                                        |
-| `parallel_tool_calls`   | bool          | `false`      | несколько tool_calls за один ход                                                               |
+| `tools`                 | array         | -            | OpenAI-описания (`type` = `function`; обязателен `function.name`)                              |
+| `tool_choice`           | string/object | `auto`       | `auto` / `none` / `required` / named `{"type":"function","function":{"name":"..."}}`           |
+| `parallel_tool_calls`   | bool          | `false`      | при `false` остаётся не больше одного `tool_call` (первый после named-фильтра)                 |
+
+### Native tools
+
+- Невалидные `tools` / `tool_choice` -> **400** (`invalid_request_error`).
+- Промпт: GGUF `tokenizer.chat_template` (или `.tool_use`, если есть tools). Если tools заданы и Jinja падает -> **400** (без тихого ChatML fallback). Без chat_template в metadata - Hermes/ChatML preamble.
+- `tool_choice=none` не кладёт tools в промпт. `required` уходит в Jinja; если модель не вернула calls - отдаётся content (`finish_reason` не форсируется в `tool_calls`). Named choice фильтрует parsed calls по имени функции.
+- `parallel_tool_calls=false` обрезает до первого call; `finish_reason` остаётся `tool_calls`, если calls есть.
+- Stream: при `tools` вывод буферизуется; затем content (если есть), incremental `delta.tool_calls` (id/type/name, потом `arguments`), finish + `[DONE]`.
 
 `content` - строка или массив `{type:"text", text:"..."}`. Не-text части (например `image_url`) -> **400**.
 
@@ -136,6 +144,23 @@ curl -s 127.0.0.1:8000/v1/chat/completions \
 curl -N 127.0.0.1:8000/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"messages":[{"role":"user","content":"Привет"}],"max_tokens":32,"stream":true,"logprobs":true,"top_logprobs":5}'
+
+curl -s 127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "messages":[{"role":"user","content":"Погода в Москве?"}],
+    "max_tokens":128,
+    "tools":[{
+      "type":"function",
+      "function":{
+        "name":"get_weather",
+        "description":"Узнать погоду",
+        "parameters":{"type":"object","properties":{"location":{"type":"string"}},"required":["location"]}
+      }
+    }],
+    "tool_choice":"auto",
+    "parallel_tool_calls":false
+  }'
 ```
 
 ## `POST /v1/completions`

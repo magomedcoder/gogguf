@@ -61,6 +61,110 @@ func HasTools(opts Options) bool {
 	return len(opts.Tools) > 0
 }
 
+// ValidateTools checks OpenAI-style tools: type must be "function" (or empty) and name non-empty.
+func ValidateTools(tools []Tool) error {
+	for i, t := range tools {
+		if t.Type != "" && t.Type != "function" {
+			return fmt.Errorf("tools[%d]: type must be \"function\", got %q", i, t.Type)
+		}
+		
+		if strings.TrimSpace(t.Function.Name) == "" {
+			return fmt.Errorf("tools[%d]: function.name is required", i)
+		}
+	}
+
+	return nil
+}
+
+// ValidateToolChoice checks tool_choice: "auto"|"none"|"required" or {"type":"function","function":{"name":"..."}}.
+func ValidateToolChoice(choice any) error {
+	if choice == nil {
+		return nil
+	}
+
+	switch v := choice.(type) {
+	case string:
+		switch v {
+		case "", ToolChoiceAuto, ToolChoiceNone, ToolChoiceRequired:
+			return nil
+		default:
+			return fmt.Errorf("tool_choice: unsupported string %q (want auto|none|required or a named function object)", v)
+		}
+	case map[string]any:
+		typ, _ := v["type"].(string)
+		if typ != "" && typ != "function" {
+			return fmt.Errorf("tool_choice.type must be \"function\"")
+		}
+
+		fn, _ := v["function"].(map[string]any)
+		if fn == nil {
+			return fmt.Errorf("tool_choice.function is required for a named tool")
+		}
+
+		name, _ := fn["name"].(string)
+		if strings.TrimSpace(name) == "" {
+			return fmt.Errorf("tool_choice.function.name is required")
+		}
+		return nil
+	default:
+		return fmt.Errorf("tool_choice: unsupported type %T", choice)
+	}
+}
+
+// ToolChoiceIsNone reports tool_choice == "none".
+func ToolChoiceIsNone(choice any) bool {
+	s, ok := choice.(string)
+	return ok && s == ToolChoiceNone
+}
+
+// NamedToolChoice returns the forced function name when tool_choice is a named function object.
+func NamedToolChoice(choice any) (string, bool) {
+	m, ok := choice.(map[string]any)
+	if !ok {
+		return "", false
+	}
+
+	fn, _ := m["function"].(map[string]any)
+	if fn == nil {
+		return "", false
+	}
+
+	name, _ := fn["name"].(string)
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", false
+	}
+
+	return name, true
+}
+
+// ApplyToolCallPolicy enforces named tool_choice filter and parallel_tool_calls=false (keep first call).
+func ApplyToolCallPolicy(p ParsedAssistant, choice any, parallel bool) ParsedAssistant {
+	if name, ok := NamedToolChoice(choice); ok {
+		filtered := make([]ToolCall, 0, len(p.ToolCalls))
+		for _, tc := range p.ToolCalls {
+			if tc.Function.Name == name {
+				filtered = append(filtered, tc)
+			}
+		}
+
+		p.ToolCalls = filtered
+	}
+
+	if !parallel && len(p.ToolCalls) > 1 {
+		p.ToolCalls = p.ToolCalls[:1]
+	}
+
+	for i := range p.ToolCalls {
+		p.ToolCalls[i].ID = fmt.Sprintf("call_%d", i)
+		if p.ToolCalls[i].Type == "" {
+			p.ToolCalls[i].Type = "function"
+		}
+	}
+
+	return p
+}
+
 func toolCallArgumentsForTemplate(args string) any {
 	args = strings.TrimSpace(args)
 	if args == "" {

@@ -35,7 +35,7 @@ CI (`.github/workflows/ci.yml`):
 | Job                   | Что гоняет                                                                | Модели / заметки                                          |
 |-----------------------|---------------------------------------------------------------------------|-----------------------------------------------------------|
 | `test`                | `go vet` + `go test ./...` + сборка CLI + smoke usage `gogguf`            | без GGUF; matrix: Linux / Windows / macOS                 |
-| `cross-build`         | CPU cross-compile CLI                                                     | linux/darwin/windows * amd64/arm64                        |
+| `cross-build`         | CPU cross-compile CLI                                                     | linux/darwin/windows \* amd64/arm64                       |
 | `integration`         | `./pkg/model/qwen3/` + `-tags=integration ./test/integration/...`         | Qwen3-1.7B + Llama-3.2-1B; `.bin` фикстуры в репо         |
 | `integration-mistral` | `-tags=integration -run TestMistral`                                      | Mistral-7B (отдельный job: больший download / RAM)        |
 | `cuda`                | `-tags=cuda` пакеты device/model + CPU<->GPU integration                  | Qwen3-1.7B; **skip** без NVIDIA GPU                       |
@@ -71,6 +71,24 @@ curl -L -o models/Llama-3.2-1B-Instruct-Q8_0.gguf https://huggingface.co/bartows
 # Mistral 7B Instruct v0.2
 curl -L -o models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.2-GGUF/resolve/main/mistral-7b-instruct-v0.2.Q4_K_M.gguf
 ```
+
+## Native tools (chat)
+
+Unit (без GGUF): `go test ./pkg/chat/ ./pkg/server/` - валидация, `tool_choice=none`, fail-loud Jinja при tools, Qwen-style golden в `pkg/chat/testdata/`, HTTP 400 на плохие `tools`/`tool_choice`, форма `delta.tool_calls` в stream.
+
+Ручной curl к запущенному серверу (полный body - в [api.md](api.md)):
+
+```bash
+curl -s 127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Погода в Москве?"}],"max_tokens":128,"tools":[{"type":"function","function":{"name":"get_weather","parameters":{"type":"object","properties":{"location":{"type":"string"}}}}}],"tool_choice":"auto","parallel_tool_calls":false}'
+
+curl -N 127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Погода в Москве?"}],"max_tokens":128,"stream":true,"tools":[{"type":"function","function":{"name":"get_weather","parameters":{"type":"object"}}}],"tool_choice":"auto"}'
+```
+
+Опционально сверка с llama.cpp (тот же GGUF, те же messages/tools): `llama-cli` / `llama-server` с `--jinja` - оба должны отдать parseable `get_weather` (`tool_calls` / `<tool_call>`; байты промпта могут отличаться). Prompt-only golden без бинарника: `TestFormatMessagesQwenToolUseGolden`.
 
 ## Перегенерация Qwen3-фикстур
 

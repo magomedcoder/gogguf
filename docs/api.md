@@ -91,9 +91,17 @@ Same object as in the list, or `404` if the id does not match the loaded model.
 | `response_format`       | object        | -         | `{ "type": "text" }` or `{ "type": "json_object" }` (`json_schema` -> 400)                              |
 | `logprobs`              | bool          | `false`   | per-token logprobs in `choices[0].logprobs` (non-stream full list; stream: one entry per content chunk) |
 | `top_logprobs`          | int           | `0`       | `0..20` alternatives per token (requires `logprobs=true`; works with stream)                            |
-| `tools`                 | array         | -         | OpenAI-style tool definitions                                                                           |
-| `tool_choice`           | string/object | `auto`    | `auto` / `none` / `required` / named                                                                    |
-| `parallel_tool_calls`   | bool          | `false`   | allow multiple tool calls in one turn                                                                   |
+| `tools`                 | array         | -         | OpenAI-style tool definitions (`type` must be `function`; `function.name` required)                     |
+| `tool_choice`           | string/object | `auto`    | `auto` / `none` / `required` / named `{"type":"function","function":{"name":"..."}}`                    |
+| `parallel_tool_calls`   | bool          | `false`   | when `false`, at most one `tool_call` is kept (first after named filter)                                |
+
+### Native tools
+
+- Invalid `tools` / `tool_choice` -> **400** (`invalid_request_error`).
+- Prompt: GGUF `tokenizer.chat_template` (or `.tool_use` when tools are set). If tools are set and Jinja render fails -> **400** (no silent ChatML fallback). Without a chat template in metadata, Hermes/ChatML preamble is used.
+- `tool_choice=none` omits tools from the prompt. `required` is passed to Jinja; if the model returns no calls, content is still returned (`finish_reason` is not forced to `tool_calls`). Named choice filters parsed calls to that function name.
+- `parallel_tool_calls=false` truncates to the first call; `finish_reason` stays `tool_calls` when any remain.
+- Stream: generation is buffered when `tools` are present; then content (if any), then incremental `delta.tool_calls` (id/type/name, then `arguments`), then finish + `[DONE]`.
 
 `content` may be a string or an array of `{type:"text", text:"..."}` parts. Non-text parts (e.g. `image_url`) -> **400**.
 
@@ -137,6 +145,23 @@ curl -s 127.0.0.1:8000/v1/chat/completions \
 curl -N 127.0.0.1:8000/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"messages":[{"role":"user","content":"Hello"}],"max_tokens":32,"stream":true,"logprobs":true,"top_logprobs":5}'
+
+curl -s 127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "messages":[{"role":"user","content":"Weather in Moscow?"}],
+    "max_tokens":128,
+    "tools":[{
+      "type":"function",
+      "function":{
+        "name":"get_weather",
+        "description":"Get weather",
+        "parameters":{"type":"object","properties":{"location":{"type":"string"}},"required":["location"]}
+      }
+    }],
+    "tool_choice":"auto",
+    "parallel_tool_calls":false
+  }'
 ```
 
 ## `POST /v1/completions`

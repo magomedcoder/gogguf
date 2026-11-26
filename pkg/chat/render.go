@@ -28,6 +28,11 @@ func Render(meta format.Metadata, messages []Message, addGenerationPrompt bool, 
 	ctx := jinjaContext(messages, addGenerationPrompt, opts)
 	out, err := jinja.Render(tmpl, ctx)
 	if err != nil {
+		// With tools, never silent-fallback to ChatML/Hermes: the model would see the wrong prompt.
+		if HasTools(opts) {
+			return "", fmt.Errorf("chat: failed to render chat_template with tools: %w", err)
+		}
+
 		if isMistralArchitecture(meta) {
 			return formatMistralInstruct(messages, opts), nil
 		}

@@ -267,6 +267,18 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	if err := chat.ValidateTools(req.Tools); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
+		return
+	}
+
+	toolChoice := parseToolChoice(req.ToolChoice)
+	if err := chat.ValidateToolChoice(toolChoice); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
+		return
+	}
+	toolChoice = chat.NormalizeToolChoice(toolChoice)
+
 	parallelToolCalls := false
 	if req.ParallelToolCalls != nil {
 		parallelToolCalls = *req.ParallelToolCalls
@@ -274,11 +286,12 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	prompt, err := chat.FormatMessages(msgs, chat.Options{
 		Metadata:          s.engine.Metadata(),
 		Tools:             req.Tools,
-		ToolChoice:        parseToolChoice(req.ToolChoice),
+		ToolChoice:        toolChoice,
 		ParallelToolCalls: parallelToolCalls,
 	})
 	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, err.Error(), "server_error")
+		// Jinja/tools render failures are client-visible (wrong template), not opaque 500s
+		writeAPIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
 		return
 	}
 
@@ -312,7 +325,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	fp := systemFingerprint(modelName)
 	if req.Stream {
 		includeUsage := req.StreamOptions != nil && req.StreamOptions.IncludeUsage
-		s.serveChatStream(w, conv, prompt, modelName, genParams, includeUsage, len(req.Tools) > 0 || respFmt == "json_object", stops, respFmt, fp)
+		s.serveChatStream(w, conv, prompt, modelName, genParams, includeUsage, len(req.Tools) > 0 || respFmt == "json_object", stops, respFmt, fp, toolChoice, parallelToolCalls)
 		return
 	}
 
@@ -332,7 +345,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	conv.Commit(sess)
 
 	text := trimStopSuffix(sess.GeneratedText(), stops)
-	parsed := chat.ParseAssistantOutput(text)
+	parsed := chat.ApplyToolCallPolicy(chat.ParseAssistantOutput(text), toolChoice, parallelToolCalls)
 	if respFmt == "json_object" && !parsed.HasToolCalls() {
 		if err := ensureJSONObjectOutput(parsed.Content); err != nil {
 			writeAPIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
@@ -427,7 +440,7 @@ func trimStopSuffix(text string, stops []string) string {
 	return text
 }
 
-func (s *Server) serveChatStream(w http.ResponseWriter, conv *runtime.Conversation, prompt, model string, params runtime.GenerateParams, includeUsage, bufferOutput bool, stops []string, respFmt, fingerprint string) {
+func (s *Server) serveChatStream(w http.ResponseWriter, conv *runtime.Conversation, prompt, model string, params runtime.GenerateParams, includeUsage, bufferOutput bool, stops []string, respFmt, fingerprint string, toolChoice any, parallelToolCalls bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeAPIError(w, http.StatusInternalServerError, "streaming is not supported", "server_error")
@@ -493,7 +506,7 @@ func (s *Server) serveChatStream(w http.ResponseWriter, conv *runtime.Conversati
 	conv.Commit(sess)
 
 	text := trimStopSuffix(sess.GeneratedText(), stops)
-	parsed := chat.ParseAssistantOutput(text)
+	parsed := chat.ApplyToolCallPolicy(chat.ParseAssistantOutput(text), toolChoice, parallelToolCalls)
 	if respFmt == "json_object" && !parsed.HasToolCalls() {
 		if err := ensureJSONObjectOutput(parsed.Content); err != nil {
 			_ = writeSSEJSON(w, apiErrorResponse{Error: apiErrorBody{Message: err.Error(), Type: "invalid_request_error"}})
@@ -514,16 +527,23 @@ func (s *Server) serveChatStream(w http.ResponseWriter, conv *runtime.Conversati
 			flushLogprobs = nil // only once with the first content-bearing chunk
 		}
 		for i, tc := range parsed.ToolCalls {
+			// OpenAI-style incremental tool deltas: name/id first, then arguments
 			writeChunk(chatStreamDelta{ToolCalls: []chatStreamToolCall{{
 				Index: i,
 				ID:    tc.ID,
 				Type:  tc.Type,
 				Function: chatStreamToolFunction{
 					Name:      tc.Function.Name,
-					Arguments: tc.Function.Arguments,
+					Arguments: "",
 				},
 			}}}, nil, nil, flushLogprobs)
 			flushLogprobs = nil
+			writeChunk(chatStreamDelta{ToolCalls: []chatStreamToolCall{{
+				Index: i,
+				Function: chatStreamToolFunction{
+					Arguments: tc.Function.Arguments,
+				},
+			}}}, nil, nil, nil)
 		}
 	} else if bufferOutput && text != "" {
 		writeChunk(chatStreamDelta{Content: parsed.Content}, nil, nil, flushLogprobs)
