@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"uuid"
+
+	"github.com/magomedcoder/gogguf/pkg/jsonschema"
 )
 
 const requestIDHeader = "X-Request-Id"
@@ -67,48 +69,95 @@ func parseLogitBias(raw json.RawMessage) (map[int]float32, error) {
 	return out, nil
 }
 
-type responseFormat struct {
-	Type string `json:"type"`
+// parsedRF is the decoded OpenAI response_format.
+type parsedRF struct {
+	Type   string // text | json_object | json_schema
+	Name   string
+	Schema any // JSON Schema object for json_schema
+	Strict bool
 }
 
-// parseResponseFormat returns "text", "json_object", or error for unsupported types
-func parseResponseFormat(raw json.RawMessage) (string, error) {
+func (p parsedRF) buffersOutput() bool {
+	return p.Type == "json_object" || p.Type == "json_schema"
+}
+
+type responseFormatWire struct {
+	Type       string          `json:"type"`
+	JSONSchema json.RawMessage `json:"json_schema"`
+}
+
+type jsonSchemaSpec struct {
+	Name   string          `json:"name"`
+	Schema json.RawMessage `json:"schema"`
+	Strict *bool           `json:"strict"`
+}
+
+// parseResponseFormat decodes text / json_object / json_schema.
+func parseResponseFormat(raw json.RawMessage) (parsedRF, error) {
 	if len(raw) == 0 || string(raw) == "null" {
-		return "text", nil
+		return parsedRF{Type: "text"}, nil
 	}
 
-	var rf responseFormat
+	var rf responseFormatWire
 	if err := unmarshalWire(raw, &rf); err != nil {
-		return "", fmt.Errorf("response_format: %w", err)
+		return parsedRF{}, fmt.Errorf("response_format: %w", err)
 	}
 
 	switch strings.ToLower(strings.TrimSpace(rf.Type)) {
 	case "", "text":
-		return "text", nil
+		return parsedRF{Type: "text"}, nil
 	case "json_object":
-		return "json_object", nil
+		return parsedRF{Type: "json_object"}, nil
 	case "json_schema":
-		return "", fmt.Errorf("response_format.type=json_schema is not supported; use json_object")
+		if len(rf.JSONSchema) == 0 || string(rf.JSONSchema) == "null" {
+			return parsedRF{}, fmt.Errorf("response_format.json_schema is required")
+		}
+		var spec jsonSchemaSpec
+		if err := unmarshalWire(rf.JSONSchema, &spec); err != nil {
+			return parsedRF{}, fmt.Errorf("response_format.json_schema: %w", err)
+		}
+		name := strings.TrimSpace(spec.Name)
+		if name == "" {
+			return parsedRF{}, fmt.Errorf("response_format.json_schema.name is required")
+		}
+		if len(spec.Schema) == 0 || string(spec.Schema) == "null" {
+			return parsedRF{}, fmt.Errorf("response_format.json_schema.schema is required")
+		}
+		var schema any
+		if err := unmarshalWire(spec.Schema, &schema); err != nil {
+			return parsedRF{}, fmt.Errorf("response_format.json_schema.schema: %w", err)
+		}
+		if _, ok := schema.(map[string]any); !ok {
+			return parsedRF{}, fmt.Errorf("response_format.json_schema.schema must be a JSON object")
+		}
+		out := parsedRF{Type: "json_schema", Name: name, Schema: schema}
+		if spec.Strict != nil {
+			out.Strict = *spec.Strict
+		}
+		return out, nil
 	default:
-		return "", fmt.Errorf("response_format.type %q is not supported", rf.Type)
+		return parsedRF{}, fmt.Errorf("response_format.type %q is not supported", rf.Type)
 	}
 }
 
-func ensureJSONObjectOutput(text string) error {
+func stripJSONFences(text string) string {
 	s := strings.TrimSpace(text)
+	if !strings.HasPrefix(s, "```") {
+		return s
+	}
+	s = strings.TrimPrefix(s, "```json")
+	s = strings.TrimPrefix(s, "```JSON")
+	s = strings.TrimPrefix(s, "```")
+	if before, _, ok := strings.CutLast(s, "```"); ok {
+		s = before
+	}
+	return strings.TrimSpace(s)
+}
+
+func ensureJSONObjectOutput(text string) error {
+	s := stripJSONFences(text)
 	if s == "" {
 		return fmt.Errorf("response_format=json_object: empty completion")
-	}
-
-	if strings.HasPrefix(s, "```") {
-		s = strings.TrimPrefix(s, "```json")
-		s = strings.TrimPrefix(s, "```JSON")
-		s = strings.TrimPrefix(s, "```")
-		if before, _, ok := strings.CutLast(s, "```"); ok {
-			s = before
-		}
-
-		s = strings.TrimSpace(s)
 	}
 
 	var v any
@@ -121,6 +170,47 @@ func ensureJSONObjectOutput(text string) error {
 		return nil
 	default:
 		return fmt.Errorf("response_format=json_object: completion must be a JSON object or array")
+	}
+}
+
+func ensureJSONSchemaOutput(text string, schema any) error {
+	s := stripJSONFences(text)
+	if s == "" {
+		return fmt.Errorf("response_format=json_schema: empty completion")
+	}
+
+	var v any
+	if err := unmarshalWire([]byte(s), &v); err != nil {
+		return fmt.Errorf("response_format=json_schema: completion is not valid JSON")
+	}
+
+	if err := jsonschema.Validate(v, schema); err != nil {
+		return fmt.Errorf("response_format=json_schema: %w", err)
+	}
+	return nil
+}
+
+func responseFormatPromptNudge(rf parsedRF) string {
+	switch rf.Type {
+	case "json_object":
+		return "\n\nRespond with a single valid JSON object or array only, no markdown fences."
+	case "json_schema":
+		raw, err := json.Marshal(rf.Schema)
+		if err != nil {
+			raw = []byte("{}")
+		}
+		var b strings.Builder
+		b.WriteString("\n\nRespond with a single JSON value that validates against this JSON Schema")
+		if rf.Name != "" {
+			b.WriteString(` (name="`)
+			b.WriteString(rf.Name)
+			b.WriteString(`")`)
+		}
+		b.WriteString(". No markdown fences.\nSchema:\n")
+		b.Write(raw)
+		return b.String()
+	default:
+		return ""
 	}
 }
 

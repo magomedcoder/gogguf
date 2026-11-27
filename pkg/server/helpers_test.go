@@ -21,13 +21,56 @@ func TestParseLogitBias(t *testing.T) {
 }
 
 func TestParseResponseFormat(t *testing.T) {
-	typ, err := parseResponseFormat(json.RawMessage(`{"type":"json_object"}`))
-	if err != nil || typ != "json_object" {
-		t.Fatalf("got %q %v", typ, err)
+	got, err := parseResponseFormat(json.RawMessage(`{"type":"json_object"}`))
+	if err != nil || got.Type != "json_object" {
+		t.Fatalf("got %+v %v", got, err)
 	}
 
 	if _, err := parseResponseFormat(json.RawMessage(`{"type":"json_schema"}`)); err == nil {
-		t.Fatal("expected json_schema error")
+		t.Fatal("expected missing json_schema body")
+	}
+
+	schemaBody := `{"type":"json_schema","json_schema":{"name":"math","strict":true,"schema":{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"]}}}`
+	got, err = parseResponseFormat(json.RawMessage(schemaBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Type != "json_schema" || got.Name != "math" || !got.Strict {
+		t.Fatalf("got %+v", got)
+	}
+	sch, ok := got.Schema.(map[string]any)
+	if !ok || sch["type"] != "object" {
+		t.Fatalf("schema = %#v", got.Schema)
+	}
+
+	if _, err := parseResponseFormat(json.RawMessage(`{"type":"json_schema","json_schema":{"name":"x","schema":[]}}`)); err == nil {
+		t.Fatal("expected schema object error")
+	}
+	if _, err := parseResponseFormat(json.RawMessage(`{"type":"json_schema","json_schema":{"schema":{"type":"object"}}}`)); err == nil {
+		t.Fatal("expected name required")
+	}
+}
+
+func TestEnsureJSONSchemaOutput(t *testing.T) {
+	schema := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"answer": map[string]any{"type": "string"},
+		},
+		"required":             []any{"answer"},
+		"additionalProperties": false,
+	}
+	if err := ensureJSONSchemaOutput(`{"answer":"42"}`, schema); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureJSONSchemaOutput("```json\n{\"answer\":\"42\"}\n```", schema); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureJSONSchemaOutput(`{"answer":42}`, schema); err == nil {
+		t.Fatal("expected type fail")
+	}
+	if err := ensureJSONSchemaOutput(`{"answer":"x","extra":1}`, schema); err == nil {
+		t.Fatal("expected additionalProperties fail")
 	}
 }
 

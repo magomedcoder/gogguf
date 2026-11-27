@@ -88,7 +88,7 @@ Embeddings не делают `Reset()` чужого chat KV: после embeddin
 | `seed`                  | int           | -            | seed sampler RNG                                                                               |
 | `user`                  | string        | -            | ключ сессии без `X-Session-Id`                                                                 |
 | `logit_bias`            | object        | -            | `{"token_id": bias, ...}`                                                                      |
-| `response_format`       | object        | -            | `text` / `json_object` (`json_schema` -> 400)                                                  |
+| `response_format`       | object        | -            | `text` / `json_object` / `json_schema` (soft post-validate, без grammar decoding)              |
 | `logprobs`              | bool          | `false`      | logprobs в `choices[0].logprobs` (non-stream: весь список; stream: один entry на content-чанк) |
 | `top_logprobs`          | int           | `0`          | `0..20` альтернатив (нужен `logprobs=true`; работает со stream)                                |
 | `tools`                 | array         | -            | OpenAI-описания (`type` = `function`; обязателен `function.name`)                              |
@@ -134,7 +134,13 @@ Embeddings не делают `Reset()` чужого chat KV: после embeddin
 }
 ```
 
-Streaming: SSE-чанки, `finish_reason` в последнем чанке, затем `data: [DONE]`. При `logprobs: true` каждый content-чанк несёт `choices[0].logprobs.content` (один новый токен); `top_logprobs` заполняет `top_logprobs` внутри entry. Role / finish чанки без `logprobs`. При буферизации вывода (`tools` или `response_format=json_object`) logprobs один раз на flushed content-чанке (полный `content[]`).
+### `response_format`
+
+- `text` (по умолчанию): свободный текст.
+- `json_object`: nudge в промпт + post-check, что ответ - JSON object/array (markdown fences снимаются). Невалидно -> **400**.
+- `json_schema`: форма OpenAI `{ "type":"json_schema", "json_schema": { "name":"...", "schema":{...}, "strict": true|false } }`. Нужны `name` и object `schema` (иначе **400**). Схема дописывается в промпт; ответ post-validate против **subset** Draft 2020-12 (`type`, `properties`, `required`, `items`, `enum`, `const`, `additionalProperties`, length/numeric bounds, `anyOf`/`oneOf`/`allOf`). `strict` принимается, но **не** включает constrained/grammar decoding - только post-validate. Невалидный JSON или несоответствие схеме -> **400**. Stream буферизуется как у `json_object`.
+
+Streaming: SSE-чанки, `finish_reason` в последнем чанке, затем `data: [DONE]`. При `logprobs: true` каждый content-чанк несёт `choices[0].logprobs.content` (один новый токен); `top_logprobs` заполняет `top_logprobs` внутри entry. Role / finish чанки без `logprobs`. При буферизации вывода (`tools` или `response_format` json_object/json_schema) logprobs один раз на flushed content-чанке (полный `content[]`).
 
 ```bash
 curl -s 127.0.0.1:8000/v1/chat/completions \
@@ -160,6 +166,26 @@ curl -s 127.0.0.1:8000/v1/chat/completions \
     }],
     "tool_choice":"auto",
     "parallel_tool_calls":false
+  }'
+
+curl -s 127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "messages":[{"role":"user","content":"Верни answer 42 как JSON"}],
+    "max_tokens":64,
+    "response_format":{
+      "type":"json_schema",
+      "json_schema":{
+        "name":"math",
+        "strict":true,
+        "schema":{
+          "type":"object",
+          "properties":{"answer":{"type":"string"}},
+          "required":["answer"],
+          "additionalProperties":false
+        }
+      }
+    }
   }'
 ```
 

@@ -295,9 +295,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if respFmt == "json_object" {
-		prompt += "\n\nRespond with a single valid JSON object or array only, no markdown fences."
-	}
+	prompt += responseFormatPromptNudge(respFmt)
 
 	modelName := s.resolveModelID()
 	if req.Model != "" {
@@ -325,7 +323,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	fp := systemFingerprint(modelName)
 	if req.Stream {
 		includeUsage := req.StreamOptions != nil && req.StreamOptions.IncludeUsage
-		s.serveChatStream(w, conv, prompt, modelName, genParams, includeUsage, len(req.Tools) > 0 || respFmt == "json_object", stops, respFmt, fp, toolChoice, parallelToolCalls)
+		s.serveChatStream(w, conv, prompt, modelName, genParams, includeUsage, len(req.Tools) > 0 || respFmt.buffersOutput(), stops, respFmt, fp, toolChoice, parallelToolCalls)
 		return
 	}
 
@@ -346,11 +344,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	text := trimStopSuffix(sess.GeneratedText(), stops)
 	parsed := chat.ApplyToolCallPolicy(chat.ParseAssistantOutput(text), toolChoice, parallelToolCalls)
-	if respFmt == "json_object" && !parsed.HasToolCalls() {
-		if err := ensureJSONObjectOutput(parsed.Content); err != nil {
-			writeAPIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
-			return
-		}
+	if err := enforceResponseFormat(respFmt, parsed); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
+		return
 	}
 
 	writeJSON(w, chatCompletionResponse{
@@ -440,7 +436,21 @@ func trimStopSuffix(text string, stops []string) string {
 	return text
 }
 
-func (s *Server) serveChatStream(w http.ResponseWriter, conv *runtime.Conversation, prompt, model string, params runtime.GenerateParams, includeUsage, bufferOutput bool, stops []string, respFmt, fingerprint string, toolChoice any, parallelToolCalls bool) {
+func enforceResponseFormat(rf parsedRF, parsed chat.ParsedAssistant) error {
+	if parsed.HasToolCalls() {
+		return nil
+	}
+	switch rf.Type {
+	case "json_object":
+		return ensureJSONObjectOutput(parsed.Content)
+	case "json_schema":
+		return ensureJSONSchemaOutput(parsed.Content, rf.Schema)
+	default:
+		return nil
+	}
+}
+
+func (s *Server) serveChatStream(w http.ResponseWriter, conv *runtime.Conversation, prompt, model string, params runtime.GenerateParams, includeUsage, bufferOutput bool, stops []string, respFmt parsedRF, fingerprint string, toolChoice any, parallelToolCalls bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeAPIError(w, http.StatusInternalServerError, "streaming is not supported", "server_error")
@@ -507,15 +517,13 @@ func (s *Server) serveChatStream(w http.ResponseWriter, conv *runtime.Conversati
 
 	text := trimStopSuffix(sess.GeneratedText(), stops)
 	parsed := chat.ApplyToolCallPolicy(chat.ParseAssistantOutput(text), toolChoice, parallelToolCalls)
-	if respFmt == "json_object" && !parsed.HasToolCalls() {
-		if err := ensureJSONObjectOutput(parsed.Content); err != nil {
-			_ = writeSSEJSON(w, apiErrorResponse{Error: apiErrorBody{Message: err.Error(), Type: "invalid_request_error"}})
-			flusher.Flush()
-			return
-		}
+	if err := enforceResponseFormat(respFmt, parsed); err != nil {
+		_ = writeSSEJSON(w, apiErrorResponse{Error: apiErrorBody{Message: err.Error(), Type: "invalid_request_error"}})
+		flusher.Flush()
+		return
 	}
 
-	// bufferOutput (tools / json_object): emit content once; attach full session logprobs on that chunk when requested
+	// bufferOutput (tools / json_object / json_schema): emit content once; attach full session logprobs on that chunk when requested
 	var flushLogprobs *chatChoiceLogprobs
 	if bufferOutput && params.Logprobs {
 		flushLogprobs = buildChatLogprobs(sess)

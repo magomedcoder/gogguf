@@ -88,7 +88,7 @@ Same object as in the list, or `404` if the id does not match the loaded model.
 | `seed`                  | int           | -         | sampler RNG seed                                                                                        |
 | `user`                  | string        | -         | session key when `X-Session-Id` is absent                                                               |
 | `logit_bias`            | object        | -         | `{"token_id": bias, ...}` added to logits                                                               |
-| `response_format`       | object        | -         | `{ "type": "text" }` or `{ "type": "json_object" }` (`json_schema` -> 400)                              |
+| `response_format`       | object        | -         | `text` / `json_object` / `json_schema` (see below; soft post-validate, no grammar decoding)             |
 | `logprobs`              | bool          | `false`   | per-token logprobs in `choices[0].logprobs` (non-stream full list; stream: one entry per content chunk) |
 | `top_logprobs`          | int           | `0`       | `0..20` alternatives per token (requires `logprobs=true`; works with stream)                            |
 | `tools`                 | array         | -         | OpenAI-style tool definitions (`type` must be `function`; `function.name` required)                     |
@@ -135,7 +135,13 @@ Non-streaming response:
 }
 ```
 
-Streaming uses SSE chunks with `finish_reason` on the last chunk, then `data: [DONE]`. With `logprobs: true`, each content chunk also carries `choices[0].logprobs.content` (one new token); `top_logprobs` fills `top_logprobs` inside that entry. Role / finish chunks omit `logprobs`. When output is buffered (`tools` or `response_format=json_object`), logprobs are attached once on the flushed content chunk (full `content[]`).
+### `response_format`
+
+- `text` (default): free-form.
+- `json_object`: prompt nudge + post-check that the completion is a JSON object or array (markdown fences stripped). Invalid -> **400**.
+- `json_schema`: OpenAI shape `{ "type":"json_schema", "json_schema": { "name":"...", "schema":{...}, "strict": true|false } }`. `name` and object `schema` required (else **400**). Schema is appended to the prompt; completion is post-validated against a Draft 2020-12 **subset** (`type`, `properties`, `required`, `items`, `enum`, `const`, `additionalProperties`, length/numeric bounds, `anyOf`/`oneOf`/`allOf`). `strict` is accepted but does **not** enable constrained/grammar decoding - only post-validate. Invalid JSON or schema mismatch -> **400**. Stream is buffered like `json_object`.
+
+Streaming uses SSE chunks with `finish_reason` on the last chunk, then `data: [DONE]`. With `logprobs: true`, each content chunk also carries `choices[0].logprobs.content` (one new token); `top_logprobs` fills `top_logprobs` inside that entry. Role / finish chunks omit `logprobs`. When output is buffered (`tools` or `response_format` json_object/json_schema), logprobs are attached once on the flushed content chunk (full `content[]`).
 
 ```bash
 curl -s 127.0.0.1:8000/v1/chat/completions \
@@ -161,6 +167,26 @@ curl -s 127.0.0.1:8000/v1/chat/completions \
     }],
     "tool_choice":"auto",
     "parallel_tool_calls":false
+  }'
+
+curl -s 127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "messages":[{"role":"user","content":"Return answer 42 as JSON"}],
+    "max_tokens":64,
+    "response_format":{
+      "type":"json_schema",
+      "json_schema":{
+        "name":"math",
+        "strict":true,
+        "schema":{
+          "type":"object",
+          "properties":{"answer":{"type":"string"}},
+          "required":["answer"],
+          "additionalProperties":false
+        }
+      }
+    }
   }'
 ```
 
