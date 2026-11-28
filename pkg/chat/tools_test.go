@@ -13,7 +13,7 @@ func TestValidateTools(t *testing.T) {
 	}
 
 	if err := ValidateTools([]Tool{{
-		Type:     "function",
+		Type: "function",
 		Function: ToolFunction{
 			Name: "get_weather",
 		},
@@ -24,22 +24,22 @@ func TestValidateTools(t *testing.T) {
 	if err := ValidateTools([]Tool{{
 		Function: ToolFunction{
 			Name: "echo",
-	},
+		},
 	}}); err != nil {
 		t.Fatal(err)
 	}
 
 	if err := ValidateTools([]Tool{{
-		Type:     "browser",
+		Type: "browser",
 		Function: ToolFunction{
 			Name: "x",
-	},
+		},
 	}}); err == nil {
 		t.Fatal("expected type error")
 	}
 
 	if err := ValidateTools([]Tool{{
-		Type:     "function",
+		Type: "function",
 		Function: ToolFunction{
 			Name: "  ",
 		},
@@ -88,20 +88,20 @@ func TestApplyToolCallPolicyParallelAndNamed(t *testing.T) {
 		ToolCalls: []ToolCall{
 			{
 				Type: "function",
-				 Function: FunctionCall{
-					Name: "a", 
+				Function: FunctionCall{
+					Name:      "a",
 					Arguments: `{}`,
 				}},
 			{
-				Type: "function", 
+				Type: "function",
 				Function: FunctionCall{
-					Name: "b",
-					 Arguments: `{}`,
-					}},
+					Name:      "b",
+					Arguments: `{}`,
+				}},
 			{
-				Type: "function", 
+				Type: "function",
 				Function: FunctionCall{
-					Name: "a", 
+					Name:      "a",
 					Arguments: `{"x":1}`,
 				}},
 		},
@@ -132,18 +132,18 @@ func TestApplyToolCallPolicyParallelAndNamed(t *testing.T) {
 
 func TestFormatMessagesToolChoiceNoneOmitsTools(t *testing.T) {
 	tools := []Tool{{
-		Type:     "function",
+		Type: "function",
 		Function: ToolFunction{
-			Name: "secret_tool", 
+			Name:        "secret_tool",
 			Description: "should not appear",
 		},
 	}}
 	got, err := FormatMessages([]Message{
 		{
-			Role: "user",
-			 Content: "hi",
-			},
-			 }, Options{
+			Role:    "user",
+			Content: "hi",
+		},
+	}, Options{
 		Tools:      tools,
 		ToolChoice: ToolChoiceNone,
 	})
@@ -166,18 +166,18 @@ func TestRenderToolsJinjaErrorFailLoud(t *testing.T) {
 	}
 	_, err := Render(meta, []Message{
 		{
-			Role: "user",
-			 Content: "hi",
-			 },
-			 }, true, Options{
+			Role:    "user",
+			Content: "hi",
+		},
+	}, true, Options{
 		Tools: []Tool{
 			{
-				Type: "function", 
+				Type: "function",
 				Function: ToolFunction{
 					Name: "x",
 				},
-				},
-				},
+			},
+		},
 	})
 	if err == nil {
 		t.Fatal("expected Jinja error with tools")
@@ -210,10 +210,10 @@ func TestFormatMessagesQwenToolUseGolden(t *testing.T) {
 
 	got, err := FormatMessages([]Message{
 		{
-			Role: "user", 
+			Role:    "user",
 			Content: "Weather?",
 		},
-			}, Options{
+	}, Options{
 		Metadata: meta,
 		Tools: []Tool{{
 			Type: "function",

@@ -93,12 +93,15 @@ Graceful shutdown по `Ctrl+C` (SIGINT/SIGTERM).
 # CPU (по умолчанию: -ngl 0)
 ./build/gogguf serve -m ./models/Qwen3-4B-Q8_0.gguf --host 127.0.0.1:8000
 
+# Multi-model (первый -m - default, если в запросе нет `model`)
+./build/gogguf serve -m ./models/Qwen3-1.7B-Q8_0.gguf -m ./models/Llama-3.2-1B-Instruct-Q8_0.gguf --host 127.0.0.1:8000
+
 # GPU: сборка CUDA + -ngl > 0 (одна сборка offload не включает)
 CGO_ENABLED=1 go build -tags cuda -o build/gogguf ./cmd/gogguf
 ./build/gogguf serve -m ./models/Qwen3-4B-Q8_0.gguf --host 127.0.0.1:8000 -ngl 999
 ```
 
-Или с Hugging Face:
+Или с Hugging Face (одна модель; не комбинируется с `-m`):
 
 ```bash
 ./build/gogguf serve -hf Qwen/Qwen3-4B-GGUF:Q8_0 --host 127.0.0.1:8000 -ngl 999
@@ -106,7 +109,7 @@ CGO_ENABLED=1 go build -tags cuda -o build/gogguf ./cmd/gogguf
 
 | Флаг                     | По умолчанию     | Описание                                                                             |
 |--------------------------|------------------|--------------------------------------------------------------------------------------|
-| `-m`                     | -                | путь к `.gguf` (взаимоисключающе с `-hf`)                                            |
+| `-m`                     | -                | путь к `.gguf` (повторяемый; взаимоисключающе с `-hf`)                               |
 | `-hf` / `--hf-repo`      | -                | Hugging Face `owner/repo[:quant]`                                                    |
 | `--host`                 | `127.0.0.1:8000` | адрес HTTP-сервера                                                                   |
 | `-ngl`                   | `0`              | слои на GPU (`0` = CPU); нужна `-tags cuda` + `N > 0` - [platforms.md](platforms.md) |

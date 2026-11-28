@@ -14,6 +14,7 @@ Usage:
   gogguf run -hf owner/repo[:quant] -p "..."  download from Hugging Face and run
   gogguf run -m file.gguf -i                  interactive mode (REPL)
   gogguf serve -m file.gguf                   HTTP API (SSE streaming)
+  gogguf serve -m a.gguf -m b.gguf            multi-model HTTP API
   gogguf serve -hf owner/repo[:quant]         HTTP API with Hugging Face model
 `
 

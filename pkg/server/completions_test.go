@@ -119,8 +119,8 @@ func TestCompletionsStreamChunkLogprobsJSON(t *testing.T) {
 }
 
 func TestFloat64PtrDistinct(t *testing.T) {
-	a := float64Ptr(-0.1)
-	b := float64Ptr(-1.2)
+	a := new(-0.1)
+	b := new(-1.2)
 	if a == b || *a == *b {
 		t.Fatalf("pointers must be distinct values: %v %v", *a, *b)
 	}

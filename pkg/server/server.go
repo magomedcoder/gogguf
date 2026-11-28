@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -15,41 +16,151 @@ import (
 type Options struct {
 	APIKey             string // empty = no auth
 	RateLimitPerMinute int    // 0 = unlimited; token bucket per IP
-	ModelID            string // OpenAI model id; empty = metadata name or path basename
+	ModelID            string // OpenAI model id for single-model New; empty = metadata name or path basename
 }
 
 // SessionIDHeader selects a multi-turn conversation when set (OpenAI `user` is a fallback key).
 const SessionIDHeader = "X-Session-Id"
 
-type Server struct {
-	engine    *runtime.Engine
-	modelPath string
-	forcedID  string
-	apiKey    string
-	limiter   *rateLimiter
-	created   int64
+// ModelSpec describes one loaded GGUF for NewMulti.
+type ModelSpec struct {
+	Engine *runtime.Engine
+	Path   string
+	ID     string // optional override; empty -> general.name or basename
+}
+
+type modelSlot struct {
+	engine  *runtime.Engine
+	path    string
+	id      string
+	created int64
 
 	sessionsMu sync.Mutex
 	sessions   map[string]*runtime.Conversation
-
-	inferMu sync.Mutex
-	kvConv  *runtime.Conversation // conversation whose token history matches model KV; nil if stale/empty
+	kvConv     *runtime.Conversation // conversation whose token history matches this engine KV
 }
 
-// New creates a server. modelPath is optional (used only when Options.ModelID and metadata name are empty).
+type Server struct {
+	slots   []*modelSlot
+	byID    map[string]*modelSlot
+	apiKey  string
+	limiter *rateLimiter
+	created int64
+
+	inferMu sync.Mutex // serializes generation across all models
+}
+
+// New creates a single-model server. modelPath is used when Options.ModelID and metadata name are empty.
 func New(engine *runtime.Engine, modelPath string, opts ...Options) *Server {
 	var o Options
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	return &Server{
-		engine:    engine,
-		modelPath: modelPath,
-		forcedID:  o.ModelID,
-		apiKey:    o.APIKey,
-		limiter:   newRateLimiter(o.RateLimitPerMinute),
-		created:   time.Now().Unix(),
+	s, err := NewMulti([]ModelSpec{{
+		Engine: engine,
+		Path:   modelPath,
+		ID:     o.ModelID,
+	}}, o)
+	if err != nil {
+		// single-slot construction should not fail; return empty server for safety
+		return &Server{
+			byID:    map[string]*modelSlot{},
+			apiKey:  o.APIKey,
+			limiter: newRateLimiter(o.RateLimitPerMinute),
+			created: time.Now().Unix(),
+		}
 	}
+	return s
+}
+
+// NewMulti creates a server with one or more eagerly loaded models. The first entry is the default.
+func NewMulti(models []ModelSpec, opts ...Options) (*Server, error) {
+	var o Options
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+
+	if len(models) == 0 {
+		return nil, fmt.Errorf("server: at least one model is required")
+	}
+
+	created := time.Now().Unix()
+	s := &Server{
+		slots:   make([]*modelSlot, 0, len(models)),
+		byID:    make(map[string]*modelSlot, len(models)),
+		apiKey:  o.APIKey,
+		limiter: newRateLimiter(o.RateLimitPerMinute),
+		created: created,
+	}
+
+	for i, m := range models {
+		id := strings.TrimSpace(m.ID)
+		if id == "" && i == 0 && strings.TrimSpace(o.ModelID) != "" && len(models) == 1 {
+			id = strings.TrimSpace(o.ModelID)
+		}
+
+		if id == "" {
+			id = deriveModelID(m.Engine, m.Path)
+		}
+
+		if _, dup := s.byID[id]; dup {
+			return nil, fmt.Errorf("server: duplicate model id %q", id)
+		}
+
+		slot := &modelSlot{
+			engine:  m.Engine,
+			path:    m.Path,
+			id:      id,
+			created: created,
+		}
+		s.slots = append(s.slots, slot)
+		s.byID[id] = slot
+	}
+
+	return s, nil
+}
+
+func deriveModelID(engine *runtime.Engine, modelPath string) string {
+	if engine != nil {
+		if meta := engine.Metadata(); meta != nil {
+			if name, err := meta.String("general.name"); err == nil && name != "" {
+				return name
+			}
+		}
+	}
+	if modelPath != "" {
+		base := filepath.Base(modelPath)
+		return strings.TrimSuffix(base, filepath.Ext(base))
+	}
+
+	return "model"
+}
+
+func (s *Server) defaultSlot() *modelSlot {
+	if len(s.slots) == 0 {
+		return nil
+	}
+
+	return s.slots[0]
+}
+
+// resolveSlot picks a model by OpenAI `model` field. Empty -> default (first loaded).
+func (s *Server) resolveSlot(requested string) (*modelSlot, error) {
+	id := strings.TrimSpace(requested)
+	if id == "" {
+		slot := s.defaultSlot()
+		if slot == nil {
+			return nil, fmt.Errorf("no model loaded")
+		}
+		return slot, nil
+	}
+
+	slot, ok := s.byID[id]
+	if !ok {
+		return nil, fmt.Errorf("model %q not found", id)
+	}
+
+	return slot, nil
 }
 
 func (s *Server) Handler() http.Handler {
@@ -119,38 +230,26 @@ type modelRef struct {
 	EmbeddingLength int    `json:"embedding_length,omitempty"`
 }
 
+// resolveModelID returns the default model id (first slot). Kept for callers/tests.
 func (s *Server) resolveModelID() string {
-	if id := strings.TrimSpace(s.forcedID); id != "" {
-		return id
+	if slot := s.defaultSlot(); slot != nil {
+		return slot.id
 	}
-
-	if meta := s.engine.Metadata(); meta != nil {
-		if name, err := meta.String("general.name"); err == nil && name != "" {
-			return name
-		}
-	}
-
-	if s.modelPath != "" {
-		base := filepath.Base(s.modelPath)
-		return strings.TrimSuffix(base, filepath.Ext(base))
-	}
-
 	return "model"
 }
 
-func (s *Server) modelRef() modelRef {
+func (slot *modelSlot) modelRef() modelRef {
 	ref := modelRef{
-		ID:      s.resolveModelID(),
+		ID:      slot.id,
 		Object:  "model",
-		Created: s.created,
+		Created: slot.created,
 		OwnedBy: "gogguf",
 	}
-	if s.engine != nil {
-		ref.Architecture = s.engine.Architecture()
-		ref.ContextLength = s.engine.ContextLength()
-		ref.EmbeddingLength = s.engine.EmbeddingLength()
+	if slot.engine != nil {
+		ref.Architecture = slot.engine.Architecture()
+		ref.ContextLength = slot.engine.ContextLength()
+		ref.EmbeddingLength = slot.engine.EmbeddingLength()
 	}
-
 	return ref
 }
 
@@ -166,44 +265,46 @@ func sessionIDFromRequest(r *http.Request, user string) string {
 	return ""
 }
 
-func (s *Server) newConversation() (*runtime.Conversation, error) {
-	ctx, err := s.engine.NewContext()
+func (slot *modelSlot) newConversation() (*runtime.Conversation, error) {
+	if slot.engine == nil {
+		return nil, fmt.Errorf("model %q: engine is nil", slot.id)
+	}
+
+	ctx, err := slot.engine.NewContext()
 	if err != nil {
 		return nil, err
 	}
-
 	return ctx.NewConversation(), nil
 }
 
-// conversationForSession returns a per-request Conversation or one keyed by sessionID.
-func (s *Server) conversationForSession(sessionID string) (*runtime.Conversation, error) {
+// conversationForSession returns a per-request Conversation or one keyed by sessionID on this slot.
+func (slot *modelSlot) conversationForSession(sessionID string) (*runtime.Conversation, error) {
 	if sessionID == "" {
-		return s.newConversation()
+		return slot.newConversation()
 	}
 
-	s.sessionsMu.Lock()
-	defer s.sessionsMu.Unlock()
+	slot.sessionsMu.Lock()
+	defer slot.sessionsMu.Unlock()
 
-	if conv, ok := s.sessions[sessionID]; ok {
+	if conv, ok := slot.sessions[sessionID]; ok {
 		return conv, nil
 	}
 
-	conv, err := s.newConversation()
+	conv, err := slot.newConversation()
 	if err != nil {
 		return nil, err
 	}
 
-	if s.sessions == nil {
-		s.sessions = make(map[string]*runtime.Conversation)
+	if slot.sessions == nil {
+		slot.sessions = make(map[string]*runtime.Conversation)
 	}
-
-	s.sessions[sessionID] = conv
+	slot.sessions[sessionID] = conv
 	return conv, nil
 }
 
-// ensureKV loads model KV-cache to match conv when another session or embeddings used the model.
-func (s *Server) ensureKV(conv *runtime.Conversation) error {
-	if s.kvConv == conv {
+// ensureKV loads this slot's KV-cache to match conv.
+func (slot *modelSlot) ensureKV(conv *runtime.Conversation) error {
+	if slot.kvConv == conv {
 		return nil
 	}
 
@@ -211,26 +312,38 @@ func (s *Server) ensureKV(conv *runtime.Conversation) error {
 		return err
 	}
 
-	s.kvConv = conv
+	slot.kvConv = conv
 	return nil
 }
 
+func responseModelName(requested string, slot *modelSlot) string {
+	if id := strings.TrimSpace(requested); id != "" {
+		return id
+	}
+
+	return slot.id
+}
+
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
+	data := make([]modelRef, 0, len(s.slots))
+	for _, slot := range s.slots {
+		data = append(data, slot.modelRef())
+	}
+
 	writeJSON(w, modelsResponse{
 		Object: "list",
-		Data:   []modelRef{s.modelRef()},
+		Data:   data,
 	})
 }
 
 func (s *Server) handleModel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("model")
-	ref := s.modelRef()
-	if id != ref.ID {
+	slot, ok := s.byID[id]
+	if !ok {
 		writeAPIError(w, http.StatusNotFound, "model not found", "invalid_request_error")
 		return
 	}
-
-	writeJSON(w, ref)
+	writeJSON(w, slot.modelRef())
 }
 
 type apiErrorResponse struct {

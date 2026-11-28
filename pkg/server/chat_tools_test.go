@@ -48,7 +48,7 @@ func TestChatCompletionsToolsValidation(t *testing.T) {
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d, body=%s", rec.Code, tc.want, rec.Body.String())
 			}
-			
+
 			if !strings.Contains(rec.Body.String(), "invalid_request_error") {
 				t.Fatalf("expected invalid_request_error: %s", rec.Body.String())
 			}

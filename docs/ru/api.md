@@ -12,6 +12,9 @@
 ```bash
 ./build/gogguf serve -m model.gguf --api-key secret --rate-limit 60
 
+# Multi-model: повторять -m (первый путь - default, если в запросе нет `model`)
+./build/gogguf serve -m ./models/a.gguf -m ./models/b.gguf --host 127.0.0.1:8000
+
 curl -s 127.0.0.1:8000/v1/models -H "Authorization: Bearer secret"
 curl -s 127.0.0.1:8000/v1/models -H "X-API-Key: secret"
 ```
@@ -20,9 +23,13 @@ curl -s 127.0.0.1:8000/v1/models -H "X-API-Key: secret"
 
 В каждом ответе есть `X-Request-Id` (эхо заголовка запроса или сгенерированный id). При `--rate-limit` также: `X-RateLimit-Limit-Requests`, `X-RateLimit-Remaining-Requests`, `X-RateLimit-Reset-Requests`.
 
+## Multi-model
+
+Все пути GGUF для `serve` грузятся при старте. `GET /v1/models` - все id (`general.name` или basename файла). Chat / completions / embeddings выбирают engine по полю `model` (пусто -> первый `-m`). Неизвестный id -> **400**. Сессии и KV - **на модель**; один process-wide lock сериализует генерацию между моделями (без параллельного multi-engine infer). Без hot-reload / unload.
+
 ## Сессии и конкурентность
 
-У модели один общий KV-cache; параллельная генерация сериализуется. Для multi-turn истории:
+У каждой загруженной модели свой KV-cache и session map; параллельная генерация сериализуется между всеми моделями. Для multi-turn истории:
 
 | Ключ сессии                             | Поведение                                       |
 |-----------------------------------------|-------------------------------------------------|
@@ -65,7 +72,7 @@ Embeddings не делают `Reset()` чужого chat KV: после embeddin
 
 ## `GET /v1/models/{model}`
 
-Тот же объект, что в списке, либо `404`, если id не совпадает с загруженной моделью.
+Тот же объект, что в списке, либо `404`, если id нет среди загруженных моделей.
 
 ## `POST /v1/chat/completions`
 
@@ -74,7 +81,7 @@ Embeddings не делают `Reset()` чужого chat KV: после embeddin
 | Поле                    | Тип           | По умолчанию | Описание                                                                                       |
 |-------------------------|---------------|--------------|------------------------------------------------------------------------------------------------|
 | `messages`              | array         | -            | `{role, content}` (обязательно)                                                                |
-| `model`                 | string        | имя из GGUF  | идентификатор модели                                                                           |
+| `model`                 | string        | первый `-m`  | id загруженной модели; неизвестный -> 400                                                      |
 | `max_tokens`            | int           | `128`        | максимум новых токенов                                                                         |
 | `max_completion_tokens` | int           | -            | алиас `max_tokens` (предпочтителен в OpenAI)                                                   |
 | `temperature`           | float         | `0`          | `0` = greedy                                                                                   |

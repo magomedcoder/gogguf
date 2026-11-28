@@ -62,21 +62,22 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	slot, err := s.resolveSlot(req.Model)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
+		return
+	}
+	if slot.engine == nil {
+		writeAPIError(w, http.StatusInternalServerError, "model engine is nil", "server_error")
+		return
+	}
+
 	s.inferMu.Lock()
 	defer s.inferMu.Unlock()
-	// Embed resets model KV; chat Conversations keep token history and reload KV on next infer.
-	s.kvConv = nil
+	// Embed resets this slot's KV; chat Conversations keep token history and reload KV on next infer.
+	slot.kvConv = nil
 
-	modelName := req.Model
-	if modelName == "" {
-		if meta := s.engine.Metadata(); meta != nil {
-			modelName, _ = meta.String("general.name")
-		}
-
-		if modelName == "" {
-			modelName = "gguf"
-		}
-	}
+	modelName := responseModelName(req.Model, slot)
 
 	data := make([]embeddingItem, 0, len(inputs))
 	totalTokens := 0
@@ -85,11 +86,11 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		var nTok int
 		switch {
 		case in.tokens != nil:
-			vec, err = s.engine.EmbedTokens(in.tokens)
+			vec, err = slot.engine.EmbedTokens(in.tokens)
 			nTok = len(in.tokens)
 		default:
 			var tokens []int
-			vec, tokens, err = s.engine.EmbedText(in.text)
+			vec, tokens, err = slot.engine.EmbedText(in.text)
 			nTok = len(tokens)
 		}
 		if err != nil {

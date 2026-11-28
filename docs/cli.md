@@ -93,12 +93,15 @@ Graceful shutdown on `Ctrl+C` (SIGINT/SIGTERM).
 # CPU (default: -ngl 0)
 ./build/gogguf serve -m ./models/Qwen3-4B-Q8_0.gguf --host 127.0.0.1:8000
 
+# Multi-model (first -m is default when request omits `model`)
+./build/gogguf serve -m ./models/Qwen3-1.7B-Q8_0.gguf -m ./models/Llama-3.2-1B-Instruct-Q8_0.gguf --host 127.0.0.1:8000
+
 # GPU: CUDA build + -ngl > 0 (build alone does not enable offload)
 CGO_ENABLED=1 go build -tags cuda -o build/gogguf ./cmd/gogguf
 ./build/gogguf serve -m ./models/Qwen3-4B-Q8_0.gguf --host 127.0.0.1:8000 -ngl 999
 ```
 
-Or from Hugging Face:
+Or from Hugging Face (single model only; not combinable with `-m`):
 
 ```bash
 ./build/gogguf serve -hf Qwen/Qwen3-4B-GGUF:Q8_0 --host 127.0.0.1:8000 -ngl 999
@@ -106,7 +109,7 @@ Or from Hugging Face:
 
 | Flag                     | Default          | Description                                                                         |
 |--------------------------|------------------|-------------------------------------------------------------------------------------|
-| `-m`                     | -                | path to `.gguf` file (mutually exclusive with `-hf`)                                |
+| `-m`                     | -                | path to `.gguf` (repeatable; mutually exclusive with `-hf`)                         |
 | `-hf` / `--hf-repo`      | -                | Hugging Face `owner/repo[:quant]`                                                   |
 | `--host`                 | `127.0.0.1:8000` | HTTP listen address                                                                 |
 | `-ngl`                   | `0`              | GPU layers (`0` = CPU); needs `-tags cuda` + `N > 0` - [platforms.md](platforms.md) |

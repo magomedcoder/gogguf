@@ -11,7 +11,8 @@ import (
 func TestSessionsMapConcurrent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		srv := New(&runtime.Engine{}, "")
-		srv.sessions = map[string]*runtime.Conversation{
+		slot := srv.defaultSlot()
+		slot.sessions = map[string]*runtime.Conversation{
 			"a": {},
 		}
 
@@ -22,19 +23,19 @@ func TestSessionsMapConcurrent(t *testing.T) {
 				id = "b"
 			}
 			wg.Go(func() {
-				srv.sessionsMu.Lock()
-				defer srv.sessionsMu.Unlock()
-				if _, ok := srv.sessions[id]; !ok {
-					srv.sessions[id] = &runtime.Conversation{}
+				slot.sessionsMu.Lock()
+				defer slot.sessionsMu.Unlock()
+				if _, ok := slot.sessions[id]; !ok {
+					slot.sessions[id] = &runtime.Conversation{}
 				}
 			})
 		}
 		wg.Wait()
 
-		srv.sessionsMu.Lock()
-		defer srv.sessionsMu.Unlock()
-		if len(srv.sessions) != 2 {
-			t.Fatalf("sessions=%d, want 2", len(srv.sessions))
+		slot.sessionsMu.Lock()
+		defer slot.sessionsMu.Unlock()
+		if len(slot.sessions) != 2 {
+			t.Fatalf("sessions=%d, want 2", len(slot.sessions))
 		}
 	})
 }

@@ -67,7 +67,7 @@ func ValidateTools(tools []Tool) error {
 		if t.Type != "" && t.Type != "function" {
 			return fmt.Errorf("tools[%d]: type must be \"function\", got %q", i, t.Type)
 		}
-		
+
 		if strings.TrimSpace(t.Function.Name) == "" {
 			return fmt.Errorf("tools[%d]: function.name is required", i)
 		}

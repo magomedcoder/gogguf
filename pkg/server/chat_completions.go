@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/magomedcoder/gogguf/pkg/chat"
+	"github.com/magomedcoder/gogguf/pkg/format"
 	"github.com/magomedcoder/gogguf/pkg/runtime"
 )
 
@@ -283,8 +284,18 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if req.ParallelToolCalls != nil {
 		parallelToolCalls = *req.ParallelToolCalls
 	}
+	slot, err := s.resolveSlot(req.Model)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
+		return
+	}
+
+	var meta format.Metadata
+	if slot.engine != nil {
+		meta = slot.engine.Metadata()
+	}
 	prompt, err := chat.FormatMessages(msgs, chat.Options{
-		Metadata:          s.engine.Metadata(),
+		Metadata:          meta,
 		Tools:             req.Tools,
 		ToolChoice:        toolChoice,
 		ParallelToolCalls: parallelToolCalls,
@@ -297,12 +308,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	prompt += responseFormatPromptNudge(respFmt)
 
-	modelName := s.resolveModelID()
-	if req.Model != "" {
-		modelName = req.Model
-	}
+	modelName := responseModelName(req.Model, slot)
 
-	conv, err := s.conversationForSession(sessionIDFromRequest(r, req.User))
+	conv, err := slot.conversationForSession(sessionIDFromRequest(r, req.User))
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, err.Error(), "server_error")
 		return
@@ -315,7 +323,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	s.inferMu.Lock()
 	defer s.inferMu.Unlock()
 
-	if err := s.ensureKV(conv); err != nil {
+	if err := slot.ensureKV(conv); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, err.Error(), "server_error")
 		return
 	}

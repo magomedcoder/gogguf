@@ -12,6 +12,9 @@ Start the server with `gogguf serve` (see [CLI](cli.md)).
 ```bash
 ./build/gogguf serve -m model.gguf --api-key secret --rate-limit 60
 
+# Multi-model: repeat -m (first path is the default when request `model` is empty)
+./build/gogguf serve -m ./models/a.gguf -m ./models/b.gguf --host 127.0.0.1:8000
+
 curl -s 127.0.0.1:8000/v1/models -H "Authorization: Bearer secret"
 curl -s 127.0.0.1:8000/v1/models -H "X-API-Key: secret"
 ```
@@ -20,9 +23,13 @@ On failure: `401` (`authentication_error`) or `429` (`rate_limit_error`) with `{
 
 Every response includes `X-Request-Id` (echoes the request header or a generated id). With `--rate-limit`, responses also set `X-RateLimit-Limit-Requests`, `X-RateLimit-Remaining-Requests`, and `X-RateLimit-Reset-Requests`.
 
+## Multi-model
+
+All GGUF paths given to `serve` are loaded at startup. `GET /v1/models` lists every loaded id (`general.name` or file basename). Chat / completions / embeddings pick an engine via the request `model` field (empty -> first `-m`). Unknown id -> **400**. Sessions and KV are **per model**; one process-wide lock still serializes generation across models (no parallel multi-engine infer). No hot-reload / unload.
+
 ## Sessions and concurrency
 
-The model has one shared KV-cache; concurrent generation is serialized. For multi-turn history:
+Each loaded model has its own KV-cache and session map; concurrent generation is serialized across all models. For multi-turn history:
 
 | Session key                | Behavior                                       |
 |----------------------------|------------------------------------------------|
@@ -65,35 +72,35 @@ Extra fields come from GGUF metadata when present (`architecture`, `context_leng
 
 ## `GET /v1/models/{model}`
 
-Same object as in the list, or `404` if the id does not match the loaded model.
+Same object as in the list, or `404` if the id is not among the loaded models.
 
 ## `POST /v1/chat/completions`
 
 `Content-Type: application/json`
 
-| Field                   | Type          | Default   | Description                                                                                             |
-|-------------------------|---------------|-----------|---------------------------------------------------------------------------------------------------------|
-| `messages`              | array         | -         | `{role, content}` (required)                                                                            |
-| `model`                 | string        | GGUF name | model id                                                                                                |
-| `max_tokens`            | int           | `128`     | max new tokens                                                                                          |
-| `max_completion_tokens` | int           | -         | alias for `max_tokens` (preferred by OpenAI)                                                            |
-| `temperature`           | float         | `0`       | `0` = greedy                                                                                            |
-| `top_p`                 | float         | `1`       | nucleus sampling                                                                                        |
-| `frequency_penalty`     | float         | `0`       | OpenAI frequency: `logit -= count(token)*penalty` (−2...2); not CLI `--repeat-penalty`                  |
-| `presence_penalty`      | float         | `0`       | OpenAI presence: subtract once if token seen (−2...2)                                                   |
-| `n`                     | int           | `1`       | only `1` supported (`n > 1` -> 400)                                                                     |
-| `stop`                  | string/array  | -         | stop sequences                                                                                          |
-| `stream`                | bool          | `false`   | SSE streaming (`data: [DONE]` at end)                                                                   |
-| `stream_options`        | object        | -         | `{ "include_usage": true }` for usage in stream                                                         |
-| `seed`                  | int           | -         | sampler RNG seed                                                                                        |
-| `user`                  | string        | -         | session key when `X-Session-Id` is absent                                                               |
-| `logit_bias`            | object        | -         | `{"token_id": bias, ...}` added to logits                                                               |
-| `response_format`       | object        | -         | `text` / `json_object` / `json_schema` (see below; soft post-validate, no grammar decoding)             |
-| `logprobs`              | bool          | `false`   | per-token logprobs in `choices[0].logprobs` (non-stream full list; stream: one entry per content chunk) |
-| `top_logprobs`          | int           | `0`       | `0..20` alternatives per token (requires `logprobs=true`; works with stream)                            |
-| `tools`                 | array         | -         | OpenAI-style tool definitions (`type` must be `function`; `function.name` required)                     |
-| `tool_choice`           | string/object | `auto`    | `auto` / `none` / `required` / named `{"type":"function","function":{"name":"..."}}`                    |
-| `parallel_tool_calls`   | bool          | `false`   | when `false`, at most one `tool_call` is kept (first after named filter)                                |
+| Field                   | Type          | Default    | Description                                                                                             |
+|-------------------------|---------------|------------|---------------------------------------------------------------------------------------------------------|
+| `messages`              | array         | -          | `{role, content}` (required)                                                                            |
+| `model`                 | string        | first `-m` | loaded model id; unknown -> 400                                                                         |
+| `max_tokens`            | int           | `128`      | max new tokens                                                                                          |
+| `max_completion_tokens` | int           | -          | alias for `max_tokens` (preferred by OpenAI)                                                            |
+| `temperature`           | float         | `0`        | `0` = greedy                                                                                            |
+| `top_p`                 | float         | `1`        | nucleus sampling                                                                                        |
+| `frequency_penalty`     | float         | `0`        | OpenAI frequency: `logit -= count(token)*penalty` (−2...2); not CLI `--repeat-penalty`                  |
+| `presence_penalty`      | float         | `0`        | OpenAI presence: subtract once if token seen (−2...2)                                                   |
+| `n`                     | int           | `1`        | only `1` supported (`n > 1` -> 400)                                                                     |
+| `stop`                  | string/array  | -          | stop sequences                                                                                          |
+| `stream`                | bool          | `false`    | SSE streaming (`data: [DONE]` at end)                                                                   |
+| `stream_options`        | object        | -          | `{ "include_usage": true }` for usage in stream                                                         |
+| `seed`                  | int           | -          | sampler RNG seed                                                                                        |
+| `user`                  | string        | -          | session key when `X-Session-Id` is absent                                                               |
+| `logit_bias`            | object        | -          | `{"token_id": bias, ...}` added to logits                                                               |
+| `response_format`       | object        | -          | `text` / `json_object` / `json_schema` (see below; soft post-validate, no grammar decoding)             |
+| `logprobs`              | bool          | `false`    | per-token logprobs in `choices[0].logprobs` (non-stream full list; stream: one entry per content chunk) |
+| `top_logprobs`          | int           | `0`        | `0..20` alternatives per token (requires `logprobs=true`; works with stream)                            |
+| `tools`                 | array         | -          | OpenAI-style tool definitions (`type` must be `function`; `function.name` required)                     |
+| `tool_choice`           | string/object | `auto`     | `auto` / `none` / `required` / named `{"type":"function","function":{"name":"..."}}`                    |
+| `parallel_tool_calls`   | bool          | `false`    | when `false`, at most one `tool_call` is kept (first after named filter)                                |
 
 ### Native tools
 

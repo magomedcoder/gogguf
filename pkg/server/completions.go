@@ -154,12 +154,14 @@ func (s *Server) handleCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	stops := parseStop(req.Stop)
-	modelName := s.resolveModelID()
-	if req.Model != "" {
-		modelName = req.Model
+	slot, err := s.resolveSlot(req.Model)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
+		return
 	}
+	modelName := responseModelName(req.Model, slot)
 
-	conv, err := s.conversationForSession(sessionIDFromRequest(r, req.User))
+	conv, err := slot.conversationForSession(sessionIDFromRequest(r, req.User))
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, err.Error(), "server_error")
 		return
@@ -172,7 +174,7 @@ func (s *Server) handleCompletions(w http.ResponseWriter, r *http.Request) {
 	s.inferMu.Lock()
 	defer s.inferMu.Unlock()
 
-	if err := s.ensureKV(conv); err != nil {
+	if err := slot.ensureKV(conv); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, err.Error(), "server_error")
 		return
 	}
@@ -297,7 +299,7 @@ func buildCompletionsLogprobs(sess *runtime.GenerationSession, fullText string, 
 		tok := sess.DecodeToken(e.TokenID)
 		lp := e.Logprob
 		out.Tokens = append(out.Tokens, tok)
-		out.TokenLogprobs = append(out.TokenLogprobs, float64Ptr(lp))
+		out.TokenLogprobs = append(out.TokenLogprobs, new(lp))
 		out.TextOffset = append(out.TextOffset, off)
 		off += len(tok)
 
@@ -314,8 +316,9 @@ func buildCompletionsLogprobs(sess *runtime.GenerationSession, fullText string, 
 	return out
 }
 
+//go:fix inline
 func float64Ptr(v float64) *float64 {
-	return &v
+	return new(v)
 }
 
 // lastCompletionsLogprobs is a single-index parallel-array object for one stream token chunk.
@@ -334,7 +337,7 @@ func lastCompletionsLogprobs(sess *runtime.GenerationSession, textOffset int) *c
 
 	return &completionsChoiceLogprobs{
 		Tokens:        []string{tok},
-		TokenLogprobs: []*float64{float64Ptr(e.Logprob)},
+		TokenLogprobs: []*float64{new(e.Logprob)},
 		TopLogprobs:   []map[string]float64{top},
 		TextOffset:    []int{textOffset},
 	}
