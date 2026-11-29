@@ -173,11 +173,120 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/embeddings", s.handleEmbeddings)
 
 	var h http.Handler = mux
+	h = withOpenAIErrorEnvelope(h) // mux 404/405 plaintext -> JSON writeAPIError
 	h = withRateLimit(h, s.limiter)
 	h = withAPIKey(h, s.apiKey)
 	h = withRequestID(h)
 
 	return h
+}
+
+// withOpenAIErrorEnvelope rewrites ServeMux's plaintext 404/405 into the OpenAI JSON error shape.
+func withOpenAIErrorEnvelope(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rw := &openaiErrorWriter{ResponseWriter: w}
+		next.ServeHTTP(rw, r)
+		rw.flush()
+	})
+}
+
+// openaiErrorWriter delays WriteHeader for 404/405 so the mux body can be discarded and replaced with writeAPIError.
+type openaiErrorWriter struct {
+	http.ResponseWriter
+	status      int
+	headerSent  bool
+	jsonWritten bool
+}
+
+func (w *openaiErrorWriter) WriteHeader(code int) {
+	if w.headerSent || w.jsonWritten {
+		return
+	}
+
+	w.status = code
+	if code == http.StatusNotFound || code == http.StatusMethodNotAllowed {
+		return // delay; flush() or first Write will emit JSON
+	}
+
+	w.headerSent = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *openaiErrorWriter) Write(p []byte) (int, error) {
+	if w.jsonWritten {
+		return len(p), nil
+	}
+
+	if w.status == http.StatusNotFound || w.status == http.StatusMethodNotAllowed {
+		// Handlers set application/json before WriteHeader; mux 404/405 is plaintext.
+		if strings.Contains(w.Header().Get("Content-Type"), "application/json") {
+			w.passThroughHeader()
+			return w.ResponseWriter.Write(p)
+		}
+
+		w.writeMuxError()
+		return len(p), nil // discard mux plaintext
+	}
+
+	w.passThroughHeader()
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *openaiErrorWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *openaiErrorWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func (w *openaiErrorWriter) passThroughHeader() {
+	if w.headerSent || w.jsonWritten {
+		return
+	}
+
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+
+	w.headerSent = true
+	w.ResponseWriter.WriteHeader(w.status)
+}
+
+func (w *openaiErrorWriter) flush() {
+	if w.jsonWritten || w.headerSent {
+		return
+	}
+
+	if w.status == http.StatusNotFound || w.status == http.StatusMethodNotAllowed {
+		if strings.Contains(w.Header().Get("Content-Type"), "application/json") {
+			w.passThroughHeader()
+			return
+		}
+
+		w.writeMuxError()
+		return
+	}
+
+	if w.status != 0 {
+		w.passThroughHeader()
+	}
+}
+
+func (w *openaiErrorWriter) writeMuxError() {
+	if w.jsonWritten {
+		return
+	}
+
+	w.jsonWritten = true
+	msg := "not found"
+	if w.status == http.StatusMethodNotAllowed {
+		msg = "method not allowed"
+	}
+
+	writeAPIError(w.ResponseWriter, w.status, msg, "invalid_request_error")
 }
 
 func (s *Server) ListenAndServe(addr string) error {

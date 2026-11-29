@@ -23,6 +23,25 @@ curl -s 127.0.0.1:8000/v1/models -H "X-API-Key: secret"
 
 В каждом ответе есть `X-Request-Id` (эхо заголовка запроса или сгенерированный id). При `--rate-limit` также: `X-RateLimit-Limit-Requests`, `X-RateLimit-Remaining-Requests`, `X-RateLimit-Reset-Requests`.
 
+## Errors
+
+Все неуспешные HTTP-ответы - OpenAI envelope (handlers и mux 404/405):
+
+```json
+{"error":{"message":"...","type":"invalid_request_error"}}
+```
+
+| Status | Типичный `type`          | Примеры                                            |
+|--------|--------------------------|----------------------------------------------------|
+| 400    | `invalid_request_error`  | валидация, неизвестный `model`, bad tools/schema   |
+| 401    | `authentication_error`   | нет/неверный API key                               |
+| 404    | `invalid_request_error`  | неизвестный route или model id                     |
+| 405    | `invalid_request_error`  | неверный HTTP method                               |
+| 429    | `rate_limit_error`       | превышен `--rate-limit`                            |
+| 500    | `server_error`           | сбой engine/generation                             |
+
+После старта SSE mid-flight ошибки идут как SSE `data:` с тем же `error` (не отдельный HTTP status). Лучше валидировать запрос до stream.
+
 ## Multi-model
 
 Все пути GGUF для `serve` грузятся при старте. `GET /v1/models` - все id (`general.name` или basename файла). Chat / completions / embeddings выбирают engine по полю `model` (пусто -> первый `-m`). Неизвестный id -> **400**. Сессии и KV - **на модель**; один process-wide lock сериализует генерацию между моделями (без параллельного multi-engine infer). Без hot-reload / unload.

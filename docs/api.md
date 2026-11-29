@@ -23,6 +23,25 @@ On failure: `401` (`authentication_error`) or `429` (`rate_limit_error`) with `{
 
 Every response includes `X-Request-Id` (echoes the request header or a generated id). With `--rate-limit`, responses also set `X-RateLimit-Limit-Requests`, `X-RateLimit-Remaining-Requests`, and `X-RateLimit-Reset-Requests`.
 
+## Errors
+
+All non-success HTTP responses use the OpenAI error envelope (handlers and mux 404/405):
+
+```json
+{"error":{"message":"...","type":"invalid_request_error"}}
+```
+
+| Status | Typical `type`          | Examples                                      |
+|--------|-------------------------|-----------------------------------------------|
+| 400    | `invalid_request_error` | validation, unknown `model`, bad tools/schema |
+| 401    | `authentication_error`  | missing/wrong API key                         |
+| 404    | `invalid_request_error` | unknown route or unknown model id             |
+| 405    | `invalid_request_error` | wrong HTTP method                             |
+| 429    | `rate_limit_error`      | `--rate-limit` exceeded                       |
+| 500    | `server_error`          | engine/generation failure                     |
+
+After an SSE stream has started, mid-flight errors are emitted as an SSE `data:` JSON object with the same `error` shape (not a separate HTTP status). Clients should prefer validating the request so errors return before streaming.
+
 ## Multi-model
 
 All GGUF paths given to `serve` are loaded at startup. `GET /v1/models` lists every loaded id (`general.name` or file basename). Chat / completions / embeddings pick an engine via the request `model` field (empty -> first `-m`). Unknown id -> **400**. Sessions and KV are **per model**; one process-wide lock still serializes generation across models (no parallel multi-engine infer). No hot-reload / unload.

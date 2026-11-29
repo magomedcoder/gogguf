@@ -288,5 +288,13 @@ func TestNonOpenAIRoutesRemoved(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("%s %s: status=%d, expected 404", tc.method, tc.path, rec.Code)
 		}
+		var errBody apiErrorResponse
+		if err := json.NewDecoder(rec.Body).Decode(&errBody); err != nil {
+			t.Fatalf("%s %s: not JSON error: %v body=%s", tc.method, tc.path, err, rec.Body.String())
+		}
+		
+		if errBody.Error.Type != "invalid_request_error" {
+			t.Fatalf("%s %s: type=%q", tc.method, tc.path, errBody.Error.Type)
+		}
 	}
 }

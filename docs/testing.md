@@ -74,6 +74,33 @@ curl -L -o models/Llama-3.2-1B-Instruct-Q8_0.gguf https://huggingface.co/bartows
 curl -L -o models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.2-GGUF/resolve/main/mistral-7b-instruct-v0.2.Q4_K_M.gguf
 ```
 
+## OpenAI SDK smoke
+
+Unit (no GGUF): `go test ./pkg/server/ -run OpenAIError` - mux 404/405, auth 401, validation 400 all return `{"error":{"message","type"}}` (see [api.md](api.md) Errors).
+
+Live check against a running server (Python `openai` package; not run in CI):
+
+```bash
+./build/gogguf serve -m models/Qwen3-1.7B-Q8_0.gguf --host 127.0.0.1:8000
+
+python - <<'PY'
+from openai import OpenAI
+c = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="unused")
+print([m.id for m in c.models.list().data])
+r = c.chat.completions.create(
+    model=c.models.list().data[0].id,
+    messages=[{"role": "user", "content": "Say hi in one word."}],
+    max_tokens=16,
+)
+print(r.choices[0].message.content)
+# error shape:
+try:
+    c.chat.completions.create(model="missing", messages=[{"role": "user", "content": "x"}])
+except Exception as e:
+    print(type(e).__name__, e)
+PY
+```
+
 ## Native tools (chat)
 
 Unit coverage (no GGUF): `go test ./pkg/chat/ ./pkg/server/` - validation, `tool_choice=none`, Jinja fail-loud with tools, Qwen-style `tool_use` golden in `pkg/chat/testdata/`, HTTP 400 for bad `tools`/`tool_choice`, stream `delta.tool_calls` JSON shape.
