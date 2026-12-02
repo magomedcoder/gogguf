@@ -7,6 +7,14 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   test:
     strategy:
@@ -57,6 +65,7 @@ jobs:
           set -e
           for t in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/gogguf
+            GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/tools
             echo "ok $t"
           done
 
@@ -71,12 +80,24 @@ jobs:
           go-version: "1.27.x"
           cache-dependency-path: go.sum
 
+      - name: Cache Qwen3 GGUF
+        id: cache-qwen
+        uses: actions/cache@v4
+        with:
+          path: models/Qwen3-1.7B-Q8_0.gguf
+          key: gguf-qwen3-1.7b-q8-0
+
       - name: Download Qwen3 test model
+        if: steps.cache-qwen.outputs.cache-hit != 'true'
         run: |
           mkdir -p models
           curl -fL --retry 5 --retry-delay 10 -o models/Qwen3-1.7B-Q8_0.gguf \
             https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf
           test "$(head -c 4 models/Qwen3-1.7B-Q8_0.gguf)" = "GGUF"
+
+      - name: Verify Qwen3 GGUF magic
+        if: steps.cache-qwen.outputs.cache-hit == 'true'
+        run: test "$(head -c 4 models/Qwen3-1.7B-Q8_0.gguf)" = "GGUF"
 
       - name: Package tests with models
         run: go test -count=1 -timeout 15m ./pkg/model/qwen3/
@@ -97,12 +118,24 @@ jobs:
           go-version: "1.27.x"
           cache-dependency-path: go.sum
 
+      - name: Cache Llama GGUF
+        id: cache-llama
+        uses: actions/cache@v4
+        with:
+          path: models/Llama-3.2-1B-Instruct-Q8_0.gguf
+          key: gguf-llama32-1b-instruct-q8-0
+
       - name: Download Llama test model
+        if: steps.cache-llama.outputs.cache-hit != 'true'
         run: |
           mkdir -p models
           curl -fL --retry 5 --retry-delay 10 -o models/Llama-3.2-1B-Instruct-Q8_0.gguf \
             https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q8_0.gguf
           test "$(head -c 4 models/Llama-3.2-1B-Instruct-Q8_0.gguf)" = "GGUF"
+
+      - name: Verify Llama GGUF magic
+        if: steps.cache-llama.outputs.cache-hit == 'true'
+        run: test "$(head -c 4 models/Llama-3.2-1B-Instruct-Q8_0.gguf)" = "GGUF"
 
       - name: Integration tests (Llama)
         env:
@@ -121,12 +154,24 @@ jobs:
           go-version: "1.27.x"
           cache-dependency-path: go.sum
 
+      - name: Cache Llama GGUF
+        id: cache-llama
+        uses: actions/cache@v4
+        with:
+          path: models/Llama-3.2-1B-Instruct-Q8_0.gguf
+          key: gguf-llama32-1b-instruct-q8-0
+
       - name: Download Llama test model
+        if: steps.cache-llama.outputs.cache-hit != 'true'
         run: |
           mkdir -p models
           curl -fL --retry 5 --retry-delay 10 -o models/Llama-3.2-1B-Instruct-Q8_0.gguf \
             https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q8_0.gguf
           test "$(head -c 4 models/Llama-3.2-1B-Instruct-Q8_0.gguf)" = "GGUF"
+
+      - name: Verify Llama GGUF magic
+        if: steps.cache-llama.outputs.cache-hit == 'true'
+        run: test "$(head -c 4 models/Llama-3.2-1B-Instruct-Q8_0.gguf)" = "GGUF"
 
       - name: Refresh Llama golden fixtures
         run: |
@@ -141,6 +186,7 @@ jobs:
           path: artifact-llama-fixtures/
 
   integration-mistral:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -151,13 +197,25 @@ jobs:
           go-version: "1.27.x"
           cache-dependency-path: go.sum
 
+      - name: Cache Mistral GGUF
+        id: cache-mistral
+        uses: actions/cache@v4
+        with:
+          path: models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf
+          key: gguf-mistral7b-instruct-v02-q4km
+
       - name: Download Mistral test model
+        if: steps.cache-mistral.outputs.cache-hit != 'true'
         run: |
           mkdir -p models
-          # Fail if HF returns HTML (magic often "We h…") instead of GGUF.
+
           curl -fL --retry 5 --retry-delay 10 -o models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf \
             https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.2-GGUF/resolve/main/mistral-7b-instruct-v0.2.Q4_K_M.gguf
           test "$(head -c 4 models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf)" = "GGUF"
+
+      - name: Verify Mistral GGUF magic
+        if: steps.cache-mistral.outputs.cache-hit == 'true'
+        run: test "$(head -c 4 models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf)" = "GGUF"
 
       - name: Integration tests (Mistral)
         env:
@@ -174,12 +232,24 @@ jobs:
           go-version: "1.27.x"
           cache-dependency-path: go.sum
 
+      - name: Cache Qwen3 GGUF
+        id: cache-qwen
+        uses: actions/cache@v4
+        with:
+          path: models/Qwen3-1.7B-Q8_0.gguf
+          key: gguf-qwen3-1.7b-q8-0
+
       - name: Download Qwen3 test model
+        if: steps.cache-qwen.outputs.cache-hit != 'true'
         run: |
           mkdir -p models
           curl -fL --retry 5 --retry-delay 10 -o models/Qwen3-1.7B-Q8_0.gguf \
             https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf
           test "$(head -c 4 models/Qwen3-1.7B-Q8_0.gguf)" = "GGUF"
+
+      - name: Verify Qwen3 GGUF magic
+        if: steps.cache-qwen.outputs.cache-hit == 'true'
+        run: test "$(head -c 4 models/Qwen3-1.7B-Q8_0.gguf)" = "GGUF"
 
       - name: CUDA package tests
         run: |

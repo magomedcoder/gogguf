@@ -32,15 +32,16 @@ go test -tags=integration ./test/integration/...
 
 CI (`.github/workflows/ci.yml`):
 
-| Job                   | What runs                                                                 | Models / notes                                                |
-|-----------------------|---------------------------------------------------------------------------|---------------------------------------------------------------|
-| `test`                | `go vet` + `go test ./...` + CLI build + `gogguf` usage smoke             | no GGUF; matrix: Linux / Windows / macOS                      |
-| `cross-build`         | CPU cross-compile CLI                                                     | linux/darwin/windows * amd64/arm64                            |
-| `integration`         | `./pkg/model/qwen3/` + `-tags=integration ./test/integration/...`         | Qwen3-1.7B + Llama-3.2-1B; `.bin` fixtures in repo            |
-| `integration-mistral` | `-tags=integration -run TestMistral`                                      | Mistral-7B (separate job: larger download / RAM)              |
-| `cuda`                | `-tags=cuda` device/model packages + CPU<->GPU integration                | Qwen3-1.7B; **skips** without NVIDIA GPU                      |
-| `metal-static`        | `-tags metal ./pkg/device/metal/...` (fakeGPU + MSL/driver static)        | Linux; no Apple GPU                                           |
-| `metal-macos`         | cgo `go build -tags metal` + `go test -tags metal ./pkg/device/metal/...` | macOS; on-device parity **skips** without Metal; no HF `-ngl` |
+| Job                   | What runs                                                                 | Models / notes                                                                 |
+|-----------------------|---------------------------------------------------------------------------|--------------------------------------------------------------------------------|
+| `test`                | `go vet` + `go test ./...` + CLI build + `gogguf` usage smoke             | no GGUF; matrix: Linux / Windows / macOS                                       |
+| `cross-build`         | CPU cross-compile `gogguf` + `tools`                                      | linux/darwin/windows * amd64/arm64                                             |
+| `integration-qwen`    | `./pkg/model/qwen3/` + `-tags=integration` (skip Mistral/Llama)           | Qwen3-1.7B (actions/cache + GGUF magic check)                                  |
+| `integration-llama`   | `-tags=integration -run TestLlama32`                                      | Llama-3.2-1B (cached)                                                          |
+| `integration-mistral` | `-tags=integration -run TestMistral`                                      | Mistral-7B (~4.4GB); **not on PRs** - `main` push + `workflow_dispatch` only   |
+| `cuda`                | `-tags=cuda` device/model packages + CPU<->GPU integration                | same Qwen cache key; **skips** GPU tests without NVIDIA                        |
+| `metal-static`        | `-tags metal ./pkg/device/metal/...` (fakeGPU + MSL/driver static)        | Linux; no Apple GPU                                                            |
+| `metal-macos`         | cgo `go build -tags metal` + `go test -tags metal ./pkg/device/metal/...` | macOS; on-device parity **skips** without Metal; no HF `-ngl`                  |
 
 Release (`.github/workflows/release.yml`): on `v*` tags, cross-builds CPU `gogguf`/`tools` for linux/darwin/windows * amd64/arm64 and attaches them to a GitHub Release.
 
