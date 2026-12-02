@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -13,21 +12,16 @@ import (
 
 func modelPath(t *testing.T) string {
 	t.Helper()
-
-	for _, p := range []string{
+	p := requireGGUFPath(t, "model not found: put Qwen3-1.7B-Q8_0.gguf under models/",
 		"models/Qwen3-1.7B-Q8_0.gguf",
 		"../models/Qwen3-1.7B-Q8_0.gguf",
 		"../../models/Qwen3-1.7B-Q8_0.gguf",
-	} {
-		if _, err := os.Stat(p); err == nil {
-			abs, _ := filepath.Abs(p)
-			return abs
-		}
+	)
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
 	}
-
-	t.Skip("model not found: put Qwen3-1.7B-Q8_0.gguf under models/")
-
-	return ""
+	return abs
 }
 
 func TestTokenizerHello(t *testing.T) {

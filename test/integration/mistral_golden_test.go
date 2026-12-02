@@ -13,20 +13,11 @@ import (
 
 func mistralModelPath(t *testing.T) string {
 	t.Helper()
-
-	for _, p := range []string{
+	return requireGGUFPath(t, "Mistral-7B-Instruct-v0.2-Q4_K_M.gguf not found under models/",
 		"models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf",
 		"../models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf",
 		"../../models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf",
-	} {
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-
-	t.Skip("Mistral-7B-Instruct-v0.2-Q4_K_M.gguf not found under models/")
-
-	return ""
+	)
 }
 
 func loadMistralGolden(t *testing.T) goldenFile {

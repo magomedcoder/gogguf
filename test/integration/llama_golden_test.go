@@ -14,20 +14,11 @@ import (
 
 func llamaModelPath(t *testing.T) string {
 	t.Helper()
-
-	for _, p := range []string{
+	return requireGGUFPath(t, "Llama-3.2-1B-Instruct-Q8_0.gguf not found under models/",
 		"models/Llama-3.2-1B-Instruct-Q8_0.gguf",
 		"../models/Llama-3.2-1B-Instruct-Q8_0.gguf",
 		"../../models/Llama-3.2-1B-Instruct-Q8_0.gguf",
-	} {
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-
-	t.Skip("Llama-3.2-1B-Instruct-Q8_0.gguf not found under models/")
-
-	return ""
+	)
 }
 
 func loadLlamaGolden(t *testing.T) goldenFile {

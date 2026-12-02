@@ -69,7 +69,9 @@ CGO_ENABLED=1 go test -tags metal ./pkg/device/metal/...
 curl -L -o models/Llama-3.2-1B-Instruct-Q8_0.gguf https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q8_0.gguf
 
 # Mistral 7B Instruct v0.2
-curl -L -o models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.2-GGUF/resolve/main/mistral-7b-instruct-v0.2.Q4_K_M.gguf
+curl -fL -o models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf \
+  https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.2-GGUF/resolve/main/mistral-7b-instruct-v0.2.Q4_K_M.gguf
+test "$(head -c 4 models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf)" = "GGUF"
 ```
 
 ## OpenAI SDK smoke
