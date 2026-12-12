@@ -28,6 +28,7 @@ func OpenFileMapped(path string) (*MappedReader, error) {
 
 // Close releases reference to loaded data
 func (m *MappedReader) Close() error {
+	m.unmap()
 	m.data = nil
 
 	if m.file != nil {

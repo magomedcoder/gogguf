@@ -37,6 +37,8 @@ func runServe(args []string) error {
 	fs.IntVar(nBatch, "n-batch", 32, "alias for -b")
 	dev := fs.String("dev", "", "GPU for offload: \"1\" or \"0,1\" (multi-GPU layer split)")
 	tensorSplit := fs.String("tensor-split", "", "layer proportions per device with -dev 0,1, e.g. 0.6,0.4")
+	mtp := fs.Bool("mtp", false, "qwen4exp: enable MTP draft head")
+	mmproj := fs.String("mmproj", "", "qwen4exp: path to CLIP/mmproj GGUF")
 	apiKey := fs.String("api-key", "", "API key (Bearer / X-API-Key); empty = no auth")
 	rateLimit := fs.Int("rate-limit", 0, "requests per minute per IP (0 = unlimited)")
 
@@ -59,6 +61,8 @@ func runServe(args []string) error {
 		NBatch:      *nBatch,
 		GPUDevices:  devices,
 		TensorSplit: tsplit,
+		EnableMTP:   *mtp,
+		MMProj:      *mmproj,
 	}
 
 	specs := make([]server.ModelSpec, 0, len(paths))

@@ -33,10 +33,6 @@ func Render(meta format.Metadata, messages []Message, addGenerationPrompt bool, 
 			return "", fmt.Errorf("chat: failed to render chat_template with tools: %w", err)
 		}
 
-		if isMistralArchitecture(meta) {
-			return formatMistralInstruct(messages, opts), nil
-		}
-
 		if isLlamaArchitecture(meta) {
 			return formatLlamaFallback(messages, opts), nil
 		}

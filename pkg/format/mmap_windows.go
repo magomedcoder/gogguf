@@ -79,10 +79,7 @@ func OpenFileMapped(path string) (*MappedReader, error) {
 
 // Close unmaps the view and closes the file.
 func (m *MappedReader) Close() error {
-	if m.winAddr != 0 {
-		_ = syscall.UnmapViewOfFile(m.winAddr)
-		m.winAddr = 0
-	}
+	m.unmap()
 	m.data = nil
 
 	if m.file != nil {

@@ -402,14 +402,6 @@ func (m *MultiBackend) RMSNormInto(dst, x, weight []float32, eps float32) error 
 	return m.current().RMSNormInto(dst, x, weight, eps)
 }
 
-func (m *MultiBackend) LayerNormBiasInto(dst, x, weight, bias []float32, eps float32) error {
-	return m.current().LayerNormBiasInto(dst, x, weight, bias, eps)
-}
-
-func (m *MultiBackend) GELUInPlace(x []float32) error {
-	return m.current().GELUInPlace(x)
-}
-
 func (m *MultiBackend) ApplyRoPEHeads(v []float32, nHeads, headDim, pos int, freqBase float32) error {
 	return m.current().ApplyRoPEHeads(v, nHeads, headDim, pos, freqBase)
 }
@@ -561,10 +553,6 @@ func (m *MultiBackend) FFNSwiGLUMatQuantCached(t dtype.DType, gateName, upName, 
 	return FFNSwiGLUMatQuantCached(m.current(), t, gateName, upName, downName, gateRaw, upRaw, downRaw, x, out, embd, ffn, batch)
 }
 
-func (m *MultiBackend) LayerNormResidInto(dst, weight, bias []float32, weightName, biasName string, eps float32) error {
-	return m.current().LayerNormResidInto(dst, weight, bias, weightName, biasName, eps)
-}
-
 func (m *MultiBackend) ResidAdd(delta []float32) error {
 	return m.current().ResidAdd(delta)
 }
@@ -621,10 +609,6 @@ func (m *MultiBackend) ResidualAddScaled(src []float32, scale float32) error {
 	}
 
 	return mb.ResidualAddScaled(src, scale)
-}
-
-func (m *MultiBackend) LogitsFromDeviceLayerNorm(t dtype.DType, normWName, normBName string, normW, normB []float32, headName string, headRaw []byte, headF32, logits []float32, vocab, embd int, eps float32) error {
-	return m.current().LogitsFromDeviceLayerNorm(t, normWName, normBName, normW, normB, headName, headRaw, headF32, logits, vocab, embd, eps)
 }
 
 func (m *MultiBackend) AttentionScoresInto(dst, q, k, v, scores []float32, seqLen, nHeads, nKVHeads, headDim int) error {

@@ -70,12 +70,10 @@ type Backend struct {
 	hasMatF32       bool
 	hasMatQ8        bool
 	fnRMS           C.CUfunction
-	fnLayerNorm     C.CUfunction
 	fnRoPE          C.CUfunction
 	fnRoPENorm      C.CUfunction
 	fnSwiGLU        C.CUfunction
 	fnGeGLU         C.CUfunction
-	fnGELU          C.CUfunction
 	fnSoftcap       C.CUfunction
 	fnAttnQK        C.CUfunction
 	fnAttnV         C.CUfunction
@@ -87,12 +85,10 @@ type Backend struct {
 	fnEmbedGather   C.CUfunction
 	fnLogitsArgmax  C.CUfunction
 	hasRMS          bool
-	hasLayerNorm    bool
 	hasRoPE         bool
 	hasRoPENorm     bool
 	hasSwiGLU       bool
 	hasGeGLU        bool
-	hasGELU         bool
 	hasSoftcap      bool
 	hasAttn         bool
 	hasSoftmax      bool
@@ -324,18 +320,6 @@ func (b *Backend) loadOpsModule(gpuCC int, errBuf *[4096]C.char) error {
 				b.hasGeGLU = true
 			}
 			C.free(unsafe.Pointer(cGeGLU))
-
-			cLayerNorm := C.CString("layernorm")
-			if C.gguf_cuda_module_function(&b.drv, b.moduleOps, cLayerNorm, &b.fnLayerNorm) == 0 {
-				b.hasLayerNorm = true
-			}
-			C.free(unsafe.Pointer(cLayerNorm))
-
-			cGELU := C.CString("gelu")
-			if C.gguf_cuda_module_function(&b.drv, b.moduleOps, cGELU, &b.fnGELU) == 0 {
-				b.hasGELU = true
-			}
-			C.free(unsafe.Pointer(cGELU))
 
 			cSoftcap := C.CString("softcap")
 			if C.gguf_cuda_module_function(&b.drv, b.moduleOps, cSoftcap, &b.fnSoftcap) == 0 {
@@ -1650,7 +1634,7 @@ func (b *Backend) attnFFNResidualQuantCached(fnAct C.CUfunction, actName string,
 
 // QKVRoPEAttentionQuantCached: QKV+RoPE+attn natively for quants.
 // With active residency h computed on GPU as RMSNorm(d_resid, attnNorm).
-// mode selects RoPE kernel (NeoX for Qwen/Mistral, NORM for Llama); empty qNormName/kNormName - layer without QK-norm.
+// mode selects RoPE kernel (NeoX or NORM layout); empty qNormName/kNormName - layer without QK-norm.
 func (b *Backend) QKVRoPEAttentionQuantCached(t dtype.DType, mode compute.RoPEMode, qName, kName, vName, qNormName, kNormName, attnNormName string, qRaw, kRaw, vRaw []byte, qNorm, kNorm, attnNorm, h, cos, sin, attn, kOut, vOut []float32, embd, nHeads, nKVHeads, headDim, layer, kvPos, seqLen int, eps float32) error {
 	if !b.hasAttn || !b.hasRoPE || !b.hasRMS {
 		return fmt.Errorf("cuda: qkv+rope+attn kernels unavailable")
@@ -2034,99 +2018,6 @@ func (b *Backend) RMSNormInto(dst, x, weight []float32, eps float32) error {
 	return nil
 }
 
-// LayerNormBiasInto writes (x-mean)/sqrt(var+eps)*weight + bias to dst
-func (b *Backend) LayerNormBiasInto(dst, x, weight, bias []float32, eps float32) error {
-	if !b.hasLayerNorm {
-		return fmt.Errorf("cuda: layernorm kernel unavailable")
-	}
-
-	n := len(x)
-	if n == 0 || len(dst) != n || len(weight) != n || len(bias) != n {
-		return fmt.Errorf("cuda: LayerNormBiasInto: length mismatch")
-	}
-
-	rc := C.gguf_cuda_layernorm(
-		&b.drv,
-		b.ctx,
-		b.fnLayerNorm,
-		(*C.float)(unsafe.Pointer(&x[0])),
-		(*C.float)(unsafe.Pointer(&weight[0])),
-		(*C.float)(unsafe.Pointer(&bias[0])),
-		(*C.float)(unsafe.Pointer(&dst[0])),
-		C.int(n),
-		C.float(eps),
-	)
-	if rc != 0 {
-		return fmt.Errorf("cuda: layernorm: code %d", int(rc))
-	}
-
-	return nil
-}
-
-// GELUInPlace applies tanh-approx GELU on a host buffer
-func (b *Backend) GELUInPlace(x []float32) error {
-	if !b.hasGELU {
-		return fmt.Errorf("cuda: gelu kernel unavailable")
-	}
-
-	if len(x) == 0 {
-		return nil
-	}
-
-	rc := C.gguf_cuda_gelu(&b.drv, b.ctx, b.fnGELU, (*C.float)(unsafe.Pointer(&x[0])), C.int(len(x)))
-	if rc != 0 {
-		return fmt.Errorf("cuda: gelu: code %d", int(rc))
-	}
-
-	return nil
-}
-
-// LayerNormResidInto: LayerNorm+bias of resident d_resid into host dst (Phi-2 residency)
-func (b *Backend) LayerNormResidInto(dst, weight, bias []float32, weightName, biasName string, eps float32) error {
-	if !b.hasLayerNorm {
-		return fmt.Errorf("cuda: layernorm kernel unavailable")
-	}
-
-	n := len(dst)
-	if n == 0 || len(weight) < n || len(bias) < n {
-		return fmt.Errorf("cuda: LayerNormResidInto: buffers too short")
-	}
-
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	if !b.hiddenResident {
-		return fmt.Errorf("cuda: LayerNormResidInto: residency not active")
-	}
-
-	wM, err := b.ensureFP32Matrix(weightName, weight[:n], n, 1)
-	if err != nil {
-		return err
-	}
-
-	bM, err := b.ensureFP32Matrix(biasName, bias[:n], n, 1)
-	if err != nil {
-		return err
-	}
-
-	rc := C.gguf_cuda_layernorm_resid(
-		&b.drv,
-		b.ctx,
-		b.fnLayerNorm,
-		&b.matmulPool,
-		wM.ptr,
-		bM.ptr,
-		(*C.float)(unsafe.Pointer(&dst[0])),
-		C.int(n),
-		C.float(eps),
-	)
-	if rc != 0 {
-		return fmt.Errorf("cuda: layernorm_resid: code %d", int(rc))
-	}
-
-	return nil
-}
-
 // ResidAdd adds host delta into resident d_resid (d_resid += delta)
 func (b *Backend) ResidAdd(delta []float32) error {
 	if !b.hasAdd {
@@ -2148,78 +2039,6 @@ func (b *Backend) ResidAdd(delta []float32) error {
 	rc := C.gguf_cuda_resid_add(&b.drv, b.ctx, b.fnAdd, &b.matmulPool, (*C.float)(unsafe.Pointer(&delta[0])), C.int(n))
 	if rc != 0 {
 		return fmt.Errorf("cuda: resid_add: code %d", int(rc))
-	}
-
-	return nil
-}
-
-// LogitsFromDeviceLayerNorm: LayerNorm+bias(resident hidden) + lm_head; DtoH only logits (Phi-2)
-func (b *Backend) LogitsFromDeviceLayerNorm(t dtype.DType, normWName, normBName string, normW, normB []float32, headName string, headRaw []byte, headF32, logits []float32, vocab, embd int, eps float32) error {
-	if !b.hasLayerNorm {
-		return fmt.Errorf("cuda: layernorm kernel unavailable")
-	}
-
-	if len(normW) < embd || len(normB) < embd || len(logits) < vocab {
-		return fmt.Errorf("cuda: LogitsFromDeviceLayerNorm: buffers too short")
-	}
-
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	if !b.hiddenResident {
-		return fmt.Errorf("cuda: LogitsFromDeviceLayerNorm: residency not active")
-	}
-
-	normWM, err := b.ensureFP32Matrix(normWName, normW[:embd], embd, 1)
-	if err != nil {
-		return err
-	}
-
-	normBM, err := b.ensureFP32Matrix(normBName, normB[:embd], embd, 1)
-	if err != nil {
-		return err
-	}
-
-	var headPtr C.CUdeviceptr
-	fnMatmul := b.fn
-	if t == dtype.F32 || t == dtype.F16 {
-		headM, err := b.ensureFP32Matrix(headName, headF32, vocab, embd)
-		if err != nil {
-			return err
-		}
-		headPtr = headM.ptr
-	} else {
-		var fn C.CUfunction
-		if _, fn, err = b.quantCache(t); err != nil {
-			return err
-		}
-
-		headM, err := b.ensureQuantMatrix(t, headName, headRaw, vocab, embd)
-		if err != nil {
-			return err
-		}
-		headPtr = headM.ptr
-		fnMatmul = fn
-	}
-
-	rc := C.gguf_cuda_logits_from_device_layernorm(
-		&b.drv,
-		b.ctx,
-		fnMatmul,
-		b.fnLayerNorm,
-		&b.matmulPool,
-		normWM.ptr,
-		normBM.ptr,
-		headPtr,
-		(*C.float)(unsafe.Pointer(&logits[0])),
-		C.int(vocab),
-		C.int(embd),
-		C.float(eps),
-	)
-	b.lastVecAddr = 0
-	b.lastVecLen = 0
-	if rc != 0 {
-		return fmt.Errorf("cuda: logits_from_device_layernorm: code %d", int(rc))
 	}
 
 	return nil

@@ -5,44 +5,37 @@ generation) is implemented only for specific architectures - selected by `genera
 
 ## Supported today (end-to-end inference)
 
-| Architecture       | `general.architecture` | Status    | Notes                                                       |
-|--------------------|------------------------|-----------|-------------------------------------------------------------|
-| **Qwen3**          | `qwen3`                | supported | Primary reference; full residency; `-b` batch prefill       |
-| **Qwen3-MoE**      | `qwen3moe`             | partial   | QK-norm + MoE; 30B-A3B, 235B-A22B; `-b>1` serial resid MoE  |
-| **Qwen2**          | `qwen2`                | partial   | Distill-Qwen etc.; NeoX via mistral path                    |
-| **Qwen2-MoE**      | `qwen2moe`             | partial   | MoE + gated shared expert (A2.7B, 57B-A14B)                 |
-| **Llama 3**        | `llama`                | supported | Forward + chat; golden Llama-3.2-1B; CUDA RoPE NORM         |
-| **Mistral**        | `mistral` / `llama`*   | supported | NeoX RoPE, GQA; golden Mistral-7B-v0.2; auto-detect by name |
-| **Mixtral**        | `llama`**              | partial   | MoE 8x7B; `llama.expert_count`; NeoX via mistral            |
-| **DeepSeek**       | `deepseek`             | partial   | Dense lead + MoE; not `deepseek2` (MLA)                     |
-| **DeepSeek2**      | `deepseek2`            | partial   | Absorbed MLA + GPU YaRN; legacy `attn_kv_b` MHA; MoE resid  |
-| **Phi-2**          | `phi2`                 | partial   | LayerNorm+GELU residency; parallel residual                 |
-| **Phi-3**          | `phi3`                 | partial   | LongRoPE + fused QKV/FFN residency                          |
-| **Gemma / Gemma2** | `gemma` / `gemma2`     | partial   | GeGLU AttnFFN residency; softcap/post-norm; SWA window      |
+| Architecture       | `general.architecture` | Status    | Notes                                                                              |
+|--------------------|------------------------|-----------|------------------------------------------------------------------------------------|
+| **Qwen3**          | `qwen3`                | supported | Primary reference; full residency; `-b` batch prefill                              |
+| **Qwen3-MoE**      | `qwen3moe`             | partial   | QK-norm + MoE; 30B-A3B, 235B-A22B; `-b>1` serial resid MoE                         |
+| **Qwen4**          | `qwen4exp`             | supported | GDN+QSA+HC+MoE+PLE text; `-ngl` partial GPU matmul/MoE; mmproj ViT; MTP via `-mtp` |
+| **Llama**          | `llama`                | supported | Forward + chat; golden Llama-3.2-1B; CUDA RoPE NORM                                |
+| **Gemma / Gemma2** | `gemma` / `gemma2`     | partial   | GeGLU AttnFFN residency; softcap/post-norm; SWA window                             |
+| **DeepSeek**       | `deepseek`             | partial   | Dense lead + MoE; not `deepseek2` (MLA)                                            |
+| **DeepSeek2**      | `deepseek2`            | partial   | Absorbed MLA + GPU YaRN; legacy `attn_kv_b` MHA; MoE resid                         |
+
+Removed arches (`qwen2` / `qwen2moe`, `llava`, `bert` / `nomic-bert` / `jina-bert-v2`, `mistral`, `phi2` / `phi3`) return `architecture "..." is no longer supported`. Mistral/Mixtral tagged as `llama` are rejected via metadata.
 
 ### Arch * GPU coverage (CUDA `-tags cuda`, `-ngl`)
 
-| Arch                         | Dense residency     | `n_batch`        | Notes                                        |
-|------------------------------|---------------------|------------------|----------------------------------------------|
-| Qwen3 dense                  | full                | yes (default 32) | fused QKV/AttnFFN/logits                     |
-| Llama / Mistral              | QKV/AttnFFN         | yes              | unified `CanEnableResidency`                 |
-| Gemma 1 / Gemma2             | full GeGLU          | yes              | softcap+post-norm; SWA reclaim A4            |
-| Phi-3                        | full QKV/AttnFFN    | yes              | LongRoPE; fused qkv/ffn row-slices           |
-| Phi-2                        | LN+GELU resid       | yes              | composed kernels; partial RoPE host          |
-| MoE (Qwen3/Mixtral/DeepSeek) | ExpertFFNAccumulate | yes (serial tok) | PrefillBatchSize>1; experts not GEMM-batched |
-| DeepSeek2                    | MLA + MoE resid     | yes (serial tok) | no per-layer syncHidden; legacy attn_kv_b    |
+| Arch                 | Dense residency     | `n_batch`        | Notes                                           |
+|----------------------|---------------------|------------------|-------------------------------------------------|
+| Qwen3 dense          | full                | yes (default 32) | fused QKV/AttnFFN/logits                        |
+| Llama                | QKV/AttnFFN         | yes              | unified `CanEnableResidency`                    |
+| Gemma 1 / Gemma2     | full GeGLU          | yes              | softcap+post-norm; SWA reclaim A4               |
+| MoE (Qwen3/DeepSeek) | ExpertFFNAccumulate | yes (serial tok) | PrefillBatchSize>1; experts not GEMM-batched    |
+| DeepSeek2            | MLA + MoE resid     | yes (serial tok) | no per-layer syncHidden; legacy attn_kv_b       |
+| Qwen4 (`qwen4exp`)   | partial matmul/MoE  | serial tok/chunk | GDN/QSA/HC/PLE host; PLE mmap; `-ngl` MatMulGPU |
 
-\* TheBloke and convert.py often set `general.architecture: llama` - gogguf detects Mistral via `general.name` / sliding window.
 
-\** Mixtral MoE GGUF: `general.architecture: llama` + `llama.expert_count` > 0.
 
 ### Verified models
 
-| Model                      | Quantization | Status                                                           | Links                                                                               |
-|----------------------------|--------------|------------------------------------------------------------------|-------------------------------------------------------------------------------------|
-| Qwen3-1.7B                 | Q8_0         | verified (golden, layers, logits, CLI, serve, CUDA `-ngl`)       | [Hugging Face](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF)                         |
-| Llama-3.2-1B-Instruct      | Q8_0         | verified (golden, layer logits, CLI; CUDA `-ngl` with RoPE NORM) | [Hugging Face](https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF)         |
-| Mistral-7B-Instruct-v0.2   | Q4_K_M       | verified (golden fixture)                                        | [Hugging Face](https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.2-GGUF)       |
+| Model                    | Quantization | Status                                                           | Links                                                                         |
+|--------------------------|--------------|------------------------------------------------------------------|-------------------------------------------------------------------------------|
+| Qwen3-1.7B               | Q8_0         | verified (golden, layers, logits, CLI, serve, CUDA `-ngl`)       | [Hugging Face](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF)                   |
+| Llama-3.2-1B-Instruct    | Q8_0         | verified (golden, layer logits, CLI; CUDA `-ngl` with RoPE NORM) | [Hugging Face](https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF)   |
 
 Other Qwen3 sizes (0.6B, 4B, 8B, ...) with `general.architecture: qwen3` **should work** if weights use a supported
 quantization (see below). Golden fixtures in CI cover **1.7B-Q8_0**; docs/examples often use **4B** for illustration.
@@ -50,13 +43,33 @@ quantization (see below). Golden fixtures in CI cover **1.7B-Q8_0**; docs/exampl
 ### Qwen3 capabilities
 
 - Prefill + autoregressive decode, KV-cache
-- **`n_batch` (`-b`)**: multi-token prefill (default CLI **32**). Dense arches use chunk GEMM/attn; MoE/DeepSeek2 MLA use serial per-token resid inside each chunk (`PrefillBatchSize` still reports `-b`). Mistral SWA allows `-b>1` with windowed causal attn (reclaim still marks GPU KV stale until A4). See [cli.md](cli.md).
+- **`n_batch` (`-b`)**: multi-token prefill (default CLI **32**). Dense arches use chunk GEMM/attn; MoE/DeepSeek2 MLA use serial per-token resid inside each chunk (`PrefillBatchSize` still reports `-b`). See [cli.md](cli.md).
 - Full device residency when `-ngl` = all layers and native quants - GPU launch: [platforms.md](platforms.md), internals: [build.md](build.md)
-- BPE tokenizer (`tokenizer.ggml.model` / qwen2-style)
+- BPE tokenizer (`tokenizer.ggml.model` gpt2/llama)
 - Chat template: Jinja from GGUF + ChatML/Qwen fallback
 - Thinking block (`--thinking`)
 - Sampling: greedy, temperature, top-k, top-p, min-p, repeat penalty
 - HTTP API (`gogguf serve`), REPL (`-i`)
+
+### Qwen4 (`qwen4exp`) capabilities
+
+- Text forward: GDN + QSA + hybrid cache + MoE + PLE (PLE via mmap, not fully loaded)
+- Prefill: serial tok/chunk (`-b`); GDN/QSA/HC/PLE on host
+- GPU (`-ngl`): partial - MatMulGPU / MoE experts; not full fused residency like Qwen3
+- MTP: CLI `-mtp` / `LoadOptions.EnableMTP` / `GenerateParams.EnableMTP`
+- Vision: CLIP/mmproj GGUF (`-mmproj` / `LoadOptions.MMProj`); `EncodeImageTokens`; serve `image_url` (data:) -> visual prefill when `HasVision`
+- Golden/micro and CUDA smoke: [tools.md](tools.md#qwen4-qwen4exp). Metal fused GDN/QSA is a follow-up
+
+### Vision (Qwen4)
+
+- Interfaces: `model.VisionCapable` / `VisualPrefill`; mmproj in [`pkg/model/mmproj`](../pkg/model/mmproj)
+- **qwen4exp** + `-mmproj`: encode -> `ForwardEmbeddings` -> text decode
+- Serve: multimodal when `Engine.HasVision()`; `data:` base64 `image_url` only
+- Follow-up: GPU ViT encoder; deeper mmproj parity vs llama.cpp
+
+### Embeddings
+
+- Generative models: `/v1/embeddings` returns last-token hidden (see [api.md](api.md))
 
 ### Supported weight quantizations
 
@@ -92,26 +105,24 @@ If `general.architecture` is not supported, inference `Load` returns an error li
 
 ## Planned
 
-| Area                                               | Status  |
-|----------------------------------------------------|---------|
-| Vision (multimodal)                                | planned |
-| Dedicated embedding models                         | planned |
-| True batched GPU GEMM; `forwardBatch` on all dense | planned |
-| Metal kernels; Windows CUDA                        | planned |
-
-“Embeddings” means dedicated embedding models. HTTP `/v1/embeddings` already returns last-token hidden for generative GGUF (see [api.md](api.md)).
+| Area                                        | Status  |
+|---------------------------------------------|---------|
+| Full DoD on Qwen3/4, Llama, Gemma, DeepSeek | planned |
+| GPU ViT encoder; mmproj parity on real CKPT | planned |
+| Metal kernels; fused GDN/QSA CUDA           | planned |
+| Batched MoE / full residency for all arches | planned |
 
 ### Cross-cutting (not tied to one model)
 
 OS / GPU support and launch: **[platforms.md](platforms.md)**.
 
-| Task                                        | Status                                                                                                                 |
-|---------------------------------------------|------------------------------------------------------------------------------------------------------------------------|
-| CUDA Graphs (matmul / layer)                | done                                                                                                                   |
-| Architecture registry (`pkg/model/<arch>/`) | partial (`qwen3`, `llama`, `mistral`, ...)                                                                             |
-| Multi-GPU pipeline split                    | sequential layer-split + async P2P / resid double-buffer (`QueueNextResid` overlap); true tensor-parallel out of scope |
-| `forwardBatch` on non-Qwen3                 | not done                                                                                                               |
-| True batched GPU GEMM                       | not done                                                                                                               |
+| Task                                        | Status                                                                       |
+|---------------------------------------------|------------------------------------------------------------------------------|
+| CUDA Graphs (matmul / layer)                | done                                                                         |
+| Architecture registry (`pkg/model/<arch>/`) | five families (`qwen3`, `qwen4`, `llama`, `gemma`, `deepseek` / `deepseek2`) |
+| Multi-GPU layer-split + async P2P / overlap | yes (no tensor-parallel)                                                     |
+| `forwardBatch` on dense arches              | done                                                                         |
+| Quant GEMM (`MatMulMat*`, fused quants)     | done; F32 batch still loop-B                                                 |
 
 ## Adding a new architecture
 

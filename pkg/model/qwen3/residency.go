@@ -195,11 +195,6 @@ func attnFFNResidencyEnabled() bool {
 	return gpuresid.AttnFFNResidencyEnabled()
 }
 
-// hiddenResidencyEnabled - device-resident hidden state (LoadOptions.HiddenResidency)
-func hiddenResidencyEnabled() bool {
-	return gpuresid.HiddenResidencyEnabled()
-}
-
 func qkvResidencyEnabled() bool {
 	return gpuresid.QKVResidencyEnabled()
 }

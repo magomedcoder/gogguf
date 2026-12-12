@@ -52,15 +52,19 @@ vec, tokens, err := engine.EmbedText("hello")
 
 ### `LoadOptions`
 
-| Field                                                   | Meaning                                                                           |
-|---------------------------------------------------------|-----------------------------------------------------------------------------------|
-| `NGL`                                                   | layers on GPU (`0` = CPU)                                                         |
-| `NBatch`                                                | prefill chunk; **`>1` only for Qwen3 dense** (other arch ignore; MoE forced to 1) |
-| `GPUMaxSeq`                                             | max GPU KV length (`0` = auto, up to 4096)                                        |
-| `GPUDevice` / `GPUDevices`                              | CUDA ordinal(s)                                                                   |
-| `TensorSplit`                                           | layer proportions for multi-GPU                                                   |
-| `GPU`                                                   | ready `device.Backend`; else CUDA opens when `NGL > 0`                            |
-| `HiddenResidency` / `QKVResidency` / `AttnFFNResidency` | `*bool` toggles fused GPU paths; `nil` = enabled                                  |
+| Field                                                   | Meaning                                                                                |
+|---------------------------------------------------------|----------------------------------------------------------------------------------------|
+| `NGL`                                                   | layers on GPU (`0` = CPU)                                                              |
+| `NBatch`                                                | prefill chunk; dense=GEMM; MoE/MLA=serial tok/chunk; SWA=windowed (`PrefillBatchSize`) |
+| `GPUMaxSeq`                                             | max GPU KV length (`0` = auto, up to 4096)                                             |
+| `GPUDevice` / `GPUDevices`                              | CUDA ordinal(s)                                                                        |
+| `TensorSplit`                                           | layer proportions for multi-GPU                                                        |
+| `GPU`                                                   | ready `device.Backend`; else CUDA opens when `NGL > 0`                                 |
+| `HiddenResidency` / `QKVResidency` / `AttnFFNResidency` | `*bool` toggles fused GPU paths; `nil` = enabled                                       |
+| `EnableMTP`                                             | qwen4exp: draft logits from MTP/nextn head (CLI `-mtp`)                                |
+| `MMProj`                                                | CLIP/mmproj GGUF for qwen4exp vision (`-mmproj`)                                       |
+
+For MTP: `GenerateParams.EnableMTP`. For images: `GenerateParams.Images` / `StartGenerationMultimodal` when `HasVision`.
 
 GPU platforms: [platforms.md](platforms.md). Hub env (`-hf`): [cli.md](cli.md#environment-hugging-face).
 

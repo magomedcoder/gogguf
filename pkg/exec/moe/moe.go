@@ -9,7 +9,7 @@ import (
 
 // TopKSoftmax selects top-k experts after softmax on router logits.
 // logits are overwritten with softmax probabilities.
-// normWeights: true - renorm top-k weights (Mixtral); false - raw softmax probs (DeepSeek V1).
+// normWeights: true - renorm top-k weights; false - raw softmax probs (Qwen2MoE / DeepSeek).
 // wScale scales weights (expert_weights_scale); 0 and 1 mean no scaling.
 func TopKSoftmax(logits []float32, k int, normWeights bool, wScale float32) (idxs []int, weights []float32) {
 	n := len(logits)

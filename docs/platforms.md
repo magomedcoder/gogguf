@@ -34,6 +34,8 @@ Without `-tags cuda`, `-ngl > 0` fails with `gpu: CUDA unavailable`.
 
 Residency paths: on by default; toggle only via `LoadOptions` in the library ([library.md](library.md)) - no `GGUF_*_RESIDENCY` env.
 
+`qwen4exp`: `-ngl` is **partial** GPU (MatMul/MoE); GDN/QSA/HC/PLE stay on host. Details: [models.md](models.md#qwen4-qwen4exp-capabilities).
+
 If the model does not fit in VRAM: smaller quant, lower `-ngl`, or a smaller model. Free GPU memory between loads with `Engine.Close()` (library).
 
 ```bash

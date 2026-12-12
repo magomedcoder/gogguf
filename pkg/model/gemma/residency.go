@@ -134,39 +134,6 @@ func (m *Model) attnFFNGPU(layer int, ln layerNorms, x, attn []float32) error {
 	return m.fused.AttnFFNGeGLU(t, m.fusedDims, ln.ffnNorm, x, attn)
 }
 
-// tryRecoverGPUKV rebuilds device KV from the CPU mirror without ResetCache
-func (m *Model) tryRecoverGPUKV() bool {
-	if m.dev == nil || !m.decode.GPUKVStale || m.decode.CPUKVHollow {
-		return false
-	}
-
-	kvDim := m.cfg.NumKVHeads * m.cfg.HeadDim
-	m.dev.KVCacheReset()
-	for layer := 0; layer < m.cfg.NumLayers; layer++ {
-		if !device.LayerOnGPU(layer, m.ngl, m.cfg.NumLayers) {
-			continue
-		}
-
-		k := m.cache.KLayer(layer)
-		v := m.cache.VLayer(layer)
-		if len(k) == 0 || len(v) == 0 || kvDim == 0 {
-			continue
-		}
-
-		n := len(k) / kvDim
-		if n < 1 || len(k) != n*kvDim || len(v) != n*kvDim {
-			return false
-		}
-
-		if err := m.dev.KVCacheRebuildFromHost(layer, k, v, n); err != nil {
-			return false
-		}
-	}
-	m.decode.GPUKVStale = false
-
-	return true
-}
-
 // recoverHiddenFromDevice brings hidden state back to host after a device-layer failure
 func (m *Model) recoverHiddenFromDevice(layer int, cause error) error {
 	m.decode.ResidDevice = false

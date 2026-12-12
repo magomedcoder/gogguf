@@ -34,6 +34,8 @@ CGO_ENABLED=1 go build -tags cuda -o build/gogguf ./cmd/gogguf
 
 Residency: по умолчанию вкл.; выкл. только через `LoadOptions` в library ([library.md](library.md)) - без env `GGUF_*_RESIDENCY`.
 
+`qwen4exp`: `-ngl` - **partial** GPU (MatMul/MoE); GDN/QSA/HC/PLE остаются на host. Подробнее: [models.md](models.md#возможности-qwen4-qwen4exp).
+
 Если модель не влезает в VRAM - меньший квант, меньше `-ngl` или меньшая модель. Между загрузками в коде: `Engine.Close()`.
 
 ```bash

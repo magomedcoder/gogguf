@@ -133,7 +133,7 @@ func TestFFNGeGLUQuantQ8(t *testing.T) {
 	}
 }
 
-// fused QKV in RoPE NORM mode without QK-norm (Llama / Mistral) matches CPU path on same dequant weights
+// fused QKV in RoPE NORM mode without QK-norm matches CPU path on same dequant weights
 func TestQKVRoPENormWithoutQKNorm(t *testing.T) {
 	b, err := Open()
 	if err != nil {

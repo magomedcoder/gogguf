@@ -129,7 +129,7 @@ Same object as in the list, or `404` if the id is not among the loaded models.
 - `parallel_tool_calls=false` truncates to the first call; `finish_reason` stays `tool_calls` when any remain.
 - Stream: generation is buffered when `tools` are present; then content (if any), then incremental `delta.tool_calls` (id/type/name, then `arguments`), then finish + `[DONE]`.
 
-`content` may be a string or an array of `{type:"text", text:"..."}` parts. Non-text parts (e.g. `image_url`) -> **400**.
+`content` may be a string or an array of `{type:"text", text:"..."}` parts. Non-text parts (e.g. `image_url`) -> **400** unless the loaded model `HasVision` (qwen4exp with `-mmproj`). Then `data:` base64 images are encoded and prepended as visual tokens before text prefill.
 
 Messages may include `tool_calls` (assistant) and `tool_call_id` / `name` (tool role).
 
@@ -244,11 +244,11 @@ curl -s 127.0.0.1:8000/v1/completions \
 
 Last-token hidden state after output norm (before lm_head). Generative GGUF models - not dedicated embedding models.
 
-| Field             | Type   | Default | Description                                      |
-|-------------------|--------|---------|--------------------------------------------------|
-| `input`           | any    | -       | string, `[]string`, `[]int`, or `[][]int`        |
-| `model`           | string | GGUF    | model id                                         |
-| `encoding_format` | string | `float` | `float` (JSON array) or `base64` (LE float32)    |
+| Field             | Type   | Default | Description                                   |
+|-------------------|--------|---------|-----------------------------------------------|
+| `input`           | any    | -       | string, `[]string`, `[]int`, or `[][]int`     |
+| `model`           | string | GGUF    | model id                                      |
+| `encoding_format` | string | `float` | `float` (JSON array) or `base64` (LE float32) |
 
 ```bash
 curl 127.0.0.1:8000/v1/embeddings \

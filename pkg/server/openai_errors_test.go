@@ -106,7 +106,7 @@ func TestNonOpenAIRoutesJSONError(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("%s: status=%d", path, rec.Code)
 		}
-		
+
 		errBody := decodeAPIError(t, rec)
 		if errBody.Type != "invalid_request_error" {
 			t.Fatalf("%s: %+v", path, errBody)

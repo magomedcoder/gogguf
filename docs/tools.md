@@ -153,3 +153,23 @@ go run ./cmd/tools comparelayers -a test/fixtures/qwen3_raw_hello_layers -b test
 
 CGO_ENABLED=1 go run -tags cuda ./cmd/tools comparelayers -m models/Qwen3-4B-Q8_0.gguf -p Hello -tol 0.01
 ```
+
+## Qwen4 (`qwen4exp`)
+
+```bash
+gogguf run -m Qwen4-...Q4_K_M.gguf -p "Hello" -n 32 -b 32
+gogguf run -m micro-qwen4exp-realqsa-Q4_K_M.gguf -ngl 999   # partial GPU matmul/MoE; GDN/QSA/PLE host
+gogguf run -m model.gguf -mtp                              # draft logits from nextn head
+gogguf run -m model.gguf -mmproj mmproj-....gguf             # attach CLIP ViT
+```
+
+Golden / micro (Lynxpda/micro-qwen4exp, random weights - load+determinism, not quality):
+
+```bash
+GOGGUF_QWEN4_GGUF=models/micro-qwen4exp-realqsa-Q4_K_M.gguf go test ./pkg/model/qwen4 -count=1
+# paired vs llama.cpp on real weights:
+./build/tools greedy -m "$GOGGUF_QWEN4_GGUF" -p "Hello" -n 8
+llama-cli -m "$GOGGUF_QWEN4_GGUF" -n 8 --temp 0 -p "Hello"
+```
+
+CUDA integration: `go test -tags cuda ./pkg/model/qwen4 -run CUDA` (skips without GPU). Metal GDN/QSA fused kernels are a B follow-up.

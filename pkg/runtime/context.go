@@ -20,8 +20,10 @@ type GenerateParams struct {
 	LogitBias        map[int]float32
 	Stop             []string
 	OnToken          func(tokenID int) bool
-	Logprobs         bool // record per-token logprobs during GenerateSteps
-	TopLogprobs      int  // 0..20; number of alternatives per token when Logprobs
+	Logprobs         bool     // record per-token logprobs during GenerateSteps
+	TopLogprobs      int      // 0..20; number of alternatives per token when Logprobs
+	EnableMTP        bool     // qwen4exp: sample next step from MTP draft logits after each accept
+	Images           [][]byte // optional image bytes for VisionCapable + VisualPrefill
 }
 
 // TokenLogprob is OpenAI-style logprob info for one generated token.
@@ -87,7 +89,7 @@ func needsBOSPrefix(meta format.Metadata, ids []int) bool {
 		return false
 	}
 
-	if arch != "llama" && arch != "mistral" {
+	if arch != "llama" {
 		return false
 	}
 
@@ -118,7 +120,7 @@ func (c *Context) Generate(prompt string, params GenerateParams) (string, error)
 		params.MaxTokens = 128
 	}
 
-	sess, err := c.StartGeneration(prompt)
+	sess, err := c.StartGenerationMultimodal(prompt, params.Images)
 	if err != nil {
 		return "", err
 	}

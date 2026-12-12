@@ -21,6 +21,9 @@ type Options struct {
 	HiddenResidency  *bool
 	QKVResidency     *bool
 	AttnFFNResidency *bool
+
+	EnableMTP bool   // EnableMTP turns on qwen4exp nextn draft head when present in the GGUF
+	MMProj    string // MMProj is an optional CLIP/mmproj GGUF path (qwen4exp vision)
 }
 
 // ClampNBatch limits n_batch to [1, 512] (0 and negatives mean 1).

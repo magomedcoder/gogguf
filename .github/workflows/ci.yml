@@ -105,7 +105,7 @@ jobs:
       - name: Integration tests (Qwen3)
         env:
           GOMEMLIMIT: 6GiB
-        run: go test -tags=integration -count=1 -parallel 1 -timeout 30m -skip 'TestMistral|TestLlama32' ./test/integration/
+        run: go test -tags=integration -count=1 -parallel 1 -timeout 30m -skip 'TestLlama32' ./test/integration/
 
   integration-llama:
     runs-on: ubuntu-latest
@@ -185,43 +185,6 @@ jobs:
           name: llama-fixtures-refresh
           path: artifact-llama-fixtures/
 
-  integration-mistral:
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27.x"
-          cache-dependency-path: go.sum
-
-      - name: Cache Mistral GGUF
-        id: cache-mistral
-        uses: actions/cache@v4
-        with:
-          path: models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf
-          key: gguf-mistral7b-instruct-v02-q4km
-
-      - name: Download Mistral test model
-        if: steps.cache-mistral.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p models
-
-          curl -fL --retry 5 --retry-delay 10 -o models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf \
-            https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.2-GGUF/resolve/main/mistral-7b-instruct-v0.2.Q4_K_M.gguf
-          test "$(head -c 4 models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf)" = "GGUF"
-
-      - name: Verify Mistral GGUF magic
-        if: steps.cache-mistral.outputs.cache-hit == 'true'
-        run: test "$(head -c 4 models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf)" = "GGUF"
-
-      - name: Integration tests (Mistral)
-        env:
-          GOMEMLIMIT: 6GiB
-        run: go test -tags=integration -count=1 -parallel 1 -timeout 30m -run 'TestMistral' ./test/integration/
-
   cuda:
     runs-on: ubuntu-latest
     steps:
@@ -258,7 +221,6 @@ jobs:
             ./pkg/device/ \
             ./pkg/model/qwen3/ \
             ./pkg/model/llama/ \
-            ./pkg/model/mistral/
 
       - name: CUDA + integration (CPU vs GPU; skip without GPU)
         run: |

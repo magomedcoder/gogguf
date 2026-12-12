@@ -44,6 +44,7 @@ func OpenFileMapped(path string) (*MappedReader, error) {
 
 // Close unmaps and closes file
 func (m *MappedReader) Close() error {
+	m.unmap()
 	if m.data != nil {
 		_ = syscall.Munmap(m.data)
 		m.data = nil

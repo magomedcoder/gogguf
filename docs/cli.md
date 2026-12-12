@@ -58,6 +58,8 @@ Download from Hugging Face (cached under `~/.cache/huggingface/hub`):
 | `-b` / `--n-batch`  | `32`    | prefill chunk; dense=GEMM/attn; MoE/MLA=serial tok/chunk; SWA=-b>1 windowed              |
 | `-dev`              | empty   | GPU device(s) - see [platforms.md](platforms.md)                                         |
 | `-tensor-split`     | empty   | multi-GPU layer split - see [platforms.md](platforms.md)                                 |
+| `-mtp`              | `false` | qwen4exp: draft logits from MTP/nextn head                                               |
+| `-mmproj`           | empty   | qwen4exp: path to CLIP/mmproj GGUF (ViT)                                                 |
 
 Without `[:quant]`, prefers `Q4_K_M`, then `Q8_0`, else the first model `.gguf`.
 
@@ -115,6 +117,8 @@ Or from Hugging Face (single model only; not combinable with `-m`):
 | `-ngl`                   | `0`              | GPU layers (`0` = CPU); needs `-tags cuda` + `N > 0` - [platforms.md](platforms.md) |
 | `-dev` / `-tensor-split` | empty            | multi-GPU - see [platforms.md](platforms.md)                                        |
 | `-b` / `--n-batch`       | `32`             | prefill chunk (dense GEMM; MoE/MLA serial tok/chunk; SWA windowed)                  |
+| `-mtp`                   | `false`          | qwen4exp: MTP draft head                                                            |
+| `-mmproj`                | empty            | qwen4exp: CLIP/mmproj GGUF                                                          |
 | `--api-key`              | empty            | Bearer / X-API-Key auth                                                             |
 | `--rate-limit`           | `0`              | requests per minute per IP (`0` = off)                                              |
 

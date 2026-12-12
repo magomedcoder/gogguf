@@ -315,14 +315,6 @@ func (b *Backend) RMSNormInto(dst, x, weight []float32, eps float32) error {
 	return rt.rmsNorm(dst, x, weight, eps)
 }
 
-func (b *Backend) LayerNormBiasInto(_, _, _, _ []float32, _ float32) error {
-	return unavailable("LayerNormBiasInto")
-}
-
-func (b *Backend) GELUInPlace([]float32) error {
-	return unavailable("GELUInPlace")
-}
-
 // ApplyRoPEHeads applies NeoX RoPE in place (cos/sin tables come from the host float64 reference, the kernel only rotates pairs)
 func (b *Backend) ApplyRoPEHeads(v []float32, nHeads, headDim, pos int, freqBase float32) error {
 	rt, err := b.runtime("ApplyRoPEHeads")
@@ -420,16 +412,8 @@ func (b *Backend) AttnFFNResidualGeGLUQuantCached(_ dtype.DType, _, _, _, _, _, 
 	return unavailable("AttnFFNResidualGeGLUQuantCached")
 }
 
-func (b *Backend) LayerNormResidInto([]float32, []float32, []float32, string, string, float32) error {
-	return unavailable("LayerNormResidInto")
-}
-
 func (b *Backend) ResidAdd([]float32) error {
 	return unavailable("ResidAdd")
-}
-
-func (b *Backend) LogitsFromDeviceLayerNorm(dtype.DType, string, string, []float32, []float32, string, []byte, []float32, []float32, int, int, float32) error {
-	return unavailable("LogitsFromDeviceLayerNorm")
 }
 
 // checkAttnDims validates GQA geometry shared by AttentionScoresInto / AttentionScoresKV

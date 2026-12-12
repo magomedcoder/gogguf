@@ -73,6 +73,19 @@ func LoadReader(r *format.Reader, opts Options, source io.Closer) (*Engine, erro
 		return nil, err
 	}
 
+	if mopts.EnableMTP {
+		if mtp, ok := m.(model.MTPModel); ok && mtp.HasMTP() {
+			mtp.SetMTPEnabled(true)
+		}
+	}
+
+	if mopts.MMProj != "" {
+		if err := attachMMProj(m, mopts.MMProj); err != nil {
+			_ = m.Close()
+			return nil, err
+		}
+	}
+
 	tok, err := tokenizer.FromGGUF(r)
 	if err != nil {
 		_ = m.Close()
@@ -162,6 +175,16 @@ func (e *Engine) Architecture() string {
 	}
 
 	return arch
+}
+
+// HasVision reports whether an mmproj is attached (model.VisionCapable).
+func (e *Engine) HasVision() bool {
+	if e == nil || e.Model == nil {
+		return false
+	}
+	vc, ok := e.Model.(model.VisionCapable)
+
+	return ok && vc.HasVision()
 }
 
 // ContextLength returns max context length from metadata (0 if unknown).

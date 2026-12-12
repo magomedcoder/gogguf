@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -252,4 +253,70 @@ func contentHasMultimodal(raw json.RawMessage) bool {
 	}
 
 	return false
+}
+
+// extractImageBytes collects image_url parts as raw bytes (data: URLs only)
+func extractImageBytes(raw json.RawMessage) ([][]byte, error) {
+	if len(raw) == 0 || raw[0] == '"' {
+		return nil, nil
+	}
+
+	var parts []struct {
+		Type     string `json:"type"`
+		ImageURL *struct {
+			URL string `json:"url"`
+		} `json:"image_url"`
+	}
+	if err := unmarshalWire(raw, &parts); err != nil {
+		return nil, nil
+	}
+
+	var out [][]byte
+	for _, p := range parts {
+		if strings.ToLower(strings.TrimSpace(p.Type)) != "image_url" || p.ImageURL == nil {
+			continue
+		}
+
+		b, err := decodeImageURL(p.ImageURL.URL)
+		if err != nil {
+			return nil, err
+		}
+
+		if len(b) > 0 {
+			out = append(out, b)
+		}
+	}
+
+	return out, nil
+}
+
+func decodeImageURL(url string) ([]byte, error) {
+	url = strings.TrimSpace(url)
+	if url == "" {
+		return nil, nil
+	}
+
+	if !strings.HasPrefix(url, "data:") {
+		return nil, fmt.Errorf("only data: image_url is supported (got %q)", truncateStr(url, 48))
+	}
+
+	comma := strings.IndexByte(url, ',')
+	if comma < 0 {
+		return nil, fmt.Errorf("invalid data: image_url")
+	}
+
+	meta, payload := url[:comma], url[comma+1:]
+	if !strings.Contains(meta, ";base64") {
+		return nil, fmt.Errorf("data: image_url must be base64")
+	}
+
+	return base64.StdEncoding.DecodeString(payload)
+}
+
+func truncateStr(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+
+	return s[:n] + "…"
 }

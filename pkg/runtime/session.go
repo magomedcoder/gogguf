@@ -12,6 +12,7 @@ import (
 type GenerationSession struct {
 	ctx          *Context
 	promptTokens []int
+	prefillLen   int // KV length after prefill (visual + text tokens)
 	generated    []int
 	logits       []float32
 	logitsBuf    []float32 // reused for penalty copy
@@ -27,25 +28,63 @@ type GenerationSession struct {
 
 // StartGeneration encodes the prompt, runs prefill, and returns a decode session.
 func (c *Context) StartGeneration(prompt string) (*GenerationSession, error) {
+	return c.StartGenerationMultimodal(prompt, nil)
+}
+
+// StartGenerationMultimodal prefills optional visual token embeddings then text prompt.
+// Images require model.VisionCapable + model.VisualPrefill (mmproj attached).
+func (c *Context) StartGenerationMultimodal(prompt string, images [][]byte) (*GenerationSession, error) {
 	c.engine.Model.ResetCache()
+
+	nVis := 0
+	var logits []float32
+	if len(images) > 0 {
+		vc, ok := c.engine.Model.(model.VisionCapable)
+		if !ok || !vc.HasVision() {
+			return nil, fmt.Errorf("runtime: model has no vision / mmproj attached")
+		}
+
+		vp, ok := c.engine.Model.(model.VisualPrefill)
+		if !ok {
+			return nil, fmt.Errorf("runtime: model cannot prefill visual embeddings")
+		}
+
+		for _, img := range images {
+			embs, err := vc.EncodeImageTokens(img)
+			if err != nil {
+				return nil, err
+			}
+
+			logits, err = vp.ForwardEmbeddings(embs, nVis)
+			if err != nil {
+				return nil, err
+			}
+			nVis += len(embs)
+		}
+	}
 
 	promptTokens, err := c.encodeForInference(prompt)
 	if err != nil {
 		return nil, err
 	}
 
-	if ctxLen := c.engine.ContextLength(); ctxLen > 0 && len(promptTokens) > ctxLen {
-		return nil, fmt.Errorf("runtime: prompt %d tokens exceeds context_length=%d", len(promptTokens), ctxLen)
+	if ctxLen := c.engine.ContextLength(); ctxLen > 0 && nVis+len(promptTokens) > ctxLen {
+		return nil, fmt.Errorf("runtime: prompt %d tokens exceeds context_length=%d", nVis+len(promptTokens), ctxLen)
 	}
 
-	logits, err := c.engine.Model.Forward(promptTokens, 0)
-	if err != nil {
-		return nil, err
+	if len(promptTokens) > 0 {
+		logits, err = c.engine.Model.Forward(promptTokens, nVis)
+		if err != nil {
+			return nil, err
+		}
+	} else if nVis == 0 {
+		return nil, fmt.Errorf("runtime: empty prompt")
 	}
 
 	return &GenerationSession{
 		ctx:          c,
 		promptTokens: promptTokens,
+		prefillLen:   nVis + len(promptTokens),
 		logits:       logits,
 	}, nil
 }
@@ -91,7 +130,11 @@ func (s *GenerationSession) DecodeStepWith(params GenerateParams) (int, error) {
 		s.stopBuf.WriteString(s.ctx.tok.Decode([]int{next}))
 	}
 
-	startPos := len(s.promptTokens) + len(s.generated) - 1
+	prefill := s.prefillLen
+	if prefill == 0 {
+		prefill = len(s.promptTokens)
+	}
+	startPos := prefill + len(s.generated) - 1
 	if ctxLen := s.ctx.engine.ContextLength(); ctxLen > 0 && startPos >= ctxLen {
 		return -1, fmt.Errorf("runtime: position %d >= context_length=%d", startPos, ctxLen)
 	}
@@ -106,6 +149,13 @@ func (s *GenerationSession) DecodeStepWith(params GenerateParams) (int, error) {
 	}
 
 	s.logits = logits
+	if params.EnableMTP {
+		if mtp, ok := s.ctx.engine.Model.(model.MTPModel); ok && mtp.MTPEnabled() {
+			if draft, err := mtp.ForwardMTP(next, mtp.LastHCFlat(), startPos); err == nil {
+				s.logits = draft
+			}
+		}
+	}
 	if pureGreedy {
 		if gm, ok := s.ctx.engine.Model.(model.GreedyArgmaxModel); ok {
 			if idx, ok := gm.TakeGreedyArgmax(); ok {

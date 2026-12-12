@@ -7,7 +7,7 @@ import (
 	"github.com/magomedcoder/gogguf/pkg/dtype"
 )
 
-// RoPEMode - RoPE mode in fused QKV path (NeoX for Qwen/Mistral/Gemma, NORM for Llama)
+// RoPEMode - RoPE mode in fused QKV path (NeoX or NORM layout)
 type RoPEMode = compute.RoPEMode
 
 const (
@@ -85,12 +85,6 @@ type Backend interface {
 	// RMSNormInto writes RMS normalization to dst (GPU or CPU)
 	RMSNormInto(dst, x, weight []float32, eps float32) error
 
-	// LayerNormBiasInto writes (x-mean)/sqrt(var+eps)*weight + bias to dst (Phi-2)
-	LayerNormBiasInto(dst, x, weight, bias []float32, eps float32) error
-
-	// GELUInPlace applies tanh-approx GELU in-place (Phi-2 FFN)
-	GELUInPlace(x []float32) error
-
 	// ApplyRoPEHeads applies NeoX/Qwen RoPE to nHeads heads in v (in-place)
 	ApplyRoPEHeads(v []float32, nHeads, headDim, pos int, freqBase float32) error
 
@@ -143,7 +137,7 @@ type Backend interface {
 
 	// QKVRoPEAttentionQuantCached QKV+RoPE+attn for quantized weights.
 	// If hidden resident, h computed on GPU as RMSNorm(resid, attnNorm) and host h is not read.
-	// mode - RoPE layout; empty qNormName/kNormName - layer without QK-norm (Llama / Mistral).
+	// mode - RoPE layout; empty qNormName/kNormName - layer without QK-norm.
 	QKVRoPEAttentionQuantCached(t dtype.DType, mode RoPEMode, qName, kName, vName, qNormName, kNormName, attnNormName string, qRaw, kRaw, vRaw []byte, qNorm, kNorm, attnNorm, h, cos, sin, attn, kOut, vOut []float32, embd, nHeads, nKVHeads, headDim, layer, kvPos, seqLen int, eps float32) error
 
 	// HiddenResident reports whether the backend supports device-resident hidden state
@@ -162,14 +156,8 @@ type Backend interface {
 	// LogitsFromDevice computes RMSNorm(resident hidden) + lm_head on GPU; only logits are copied to host. Use headF32 for FP32 head, else headRaw.
 	LogitsFromDevice(t dtype.DType, normName string, norm []float32, headName string, headRaw []byte, headF32, logits []float32, vocab, embd int, eps float32) error
 
-	// LayerNormResidInto computes LayerNorm+bias of resident hidden into host dst (Phi-2 residency).
-	LayerNormResidInto(dst, weight, bias []float32, weightName, biasName string, eps float32) error
-
 	// ResidAdd adds host delta into resident hidden (d_resid += delta); residual stays on device.
 	ResidAdd(delta []float32) error
-
-	// LogitsFromDeviceLayerNorm computes LayerNorm+bias(resident hidden) + lm_head on GPU; only logits are copied to host (Phi-2).
-	LogitsFromDeviceLayerNorm(t dtype.DType, normWName, normBName string, normW, normB []float32, headName string, headRaw []byte, headF32, logits []float32, vocab, embd int, eps float32) error
 
 	// AttentionScoresInto writes scaled dot-product attention to dst
 	AttentionScoresInto(dst, q, k, v, scores []float32, seqLen, nHeads, nKVHeads, headDim int) error

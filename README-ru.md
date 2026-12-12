@@ -10,25 +10,9 @@
 
 **GPU / ОС:** см. [docs/ru/platforms.md](docs/ru/platforms.md).
 
-## Что уже работает
-
-- парсинг GGUF v2/v3 (`info`, `inspect`), memory-map (`LoadMapped`, zero-copy `RawView`);
-- кванты на CPU и fused CUDA: Q8_0, Q4_0, Q4_1, Q5_0, Q5_1, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, Q8_K;
-- ops: RoPE, RMSNorm, GQA / flash-attn, SwiGLU, GeGLU, MLA (DeepSeek2);
-- **SIMD:** AVX2 (amd64), NEON (arm64);
-- forward + KV-cache: **Qwen3** (dense и MoE), **Qwen2**, **Llama 2/3**, **Mistral / Mixtral**, **Phi-2/3**, **Gemma / Gemma2**, **DeepSeek / DeepSeek2**;
-- tokenizer BPE из метаданных GGUF;
-- chat template ChatML/Qwen и Jinja (`--chat`, `--thinking`, tools);
-- генерация: `gogguf run` (greedy / temperature / top-k / top-p / min-p / repeat penalty), prefill `-b` (по умолчанию 32 для dense);
-- HTTP API: `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings` (JSON + SSE); `seed`, `finish_reason` (`stop` / `length` / `tool_calls`), разбор tool calls (Qwen `<tool_call>` и Llama JSON);
-- **CUDA** (`-tags cuda`, `-ngl N`): residency слоёв, GPU KV, batched GEMM, multi-GPU через P2P. Сам флаг `-tags cuda` модель на GPU не кладёт - нужен `-ngl`.
-
 ## Модели
 
-**Работает:** Qwen3, Qwen2, Llama 2/3, Mistral, Mixtral, Phi-2/3, Gemma/Gemma2, DeepSeek/DeepSeek2  
-**Скоро:** Vision, отдельные embedding-модели
-
-Подробнее: [docs/ru/models.md](docs/ru/models.md).
+Qwen3 / Qwen3-MoE, Qwen4 (`qwen4exp` + mmproj), Llama, Gemma / Gemma2, DeepSeek / DeepSeek2 - [docs/ru/models.md](docs/ru/models.md).
 
 ## Быстрый старт
 

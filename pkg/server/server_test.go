@@ -292,7 +292,7 @@ func TestNonOpenAIRoutesRemoved(t *testing.T) {
 		if err := json.NewDecoder(rec.Body).Decode(&errBody); err != nil {
 			t.Fatalf("%s %s: not JSON error: %v body=%s", tc.method, tc.path, err, rec.Body.String())
 		}
-		
+
 		if errBody.Error.Type != "invalid_request_error" {
 			t.Fatalf("%s %s: type=%q", tc.method, tc.path, errBody.Error.Type)
 		}

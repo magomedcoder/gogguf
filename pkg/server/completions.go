@@ -316,11 +316,6 @@ func buildCompletionsLogprobs(sess *runtime.GenerationSession, fullText string, 
 	return out
 }
 
-//go:fix inline
-func float64Ptr(v float64) *float64 {
-	return new(v)
-}
-
 // lastCompletionsLogprobs is a single-index parallel-array object for one stream token chunk.
 func lastCompletionsLogprobs(sess *runtime.GenerationSession, textOffset int) *completionsChoiceLogprobs {
 	entries := sess.Logprobs()

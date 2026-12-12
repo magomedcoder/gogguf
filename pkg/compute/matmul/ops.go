@@ -7,8 +7,6 @@ import (
 	"github.com/magomedcoder/gogguf/pkg/quant"
 )
 
-const parallelMatMulMinRows = 64
-
 // MatMulVec multiplies matrix [rows*cols] by vector [cols].
 // Allocating wrapper - prefer MatMulVecInto on hot paths.
 func MatMulVec(matrix []float32, rows, cols int, vec []float32) ([]float32, error) {

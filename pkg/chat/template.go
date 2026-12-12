@@ -78,10 +78,6 @@ func FormatUser(user string, opts Options) (string, error) {
 		}
 	}
 
-	if isMistralArchitecture(opts.Metadata) {
-		return formatMistralInstruct(msgs, opts), nil
-	}
-
 	if isLlamaArchitecture(opts.Metadata) {
 		return formatLlamaFallback(msgs, opts), nil
 	}

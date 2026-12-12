@@ -1,9 +1,7 @@
 package vec
 
-// DotStride sum(weights[t] * v[vOff + t*vStride]) for t in [0,n) (SIMD when available)
-var DotStride = dotStridePure
-
-func dotStridePure(weights []float32, v []float32, vOff, vStride, n int) float32 {
+// DotStride sum(weights[t] * v[vOff + t*vStride]) for t in [0,n)
+func DotStride(weights []float32, v []float32, vOff, vStride, n int) float32 {
 	if n <= 0 || n > len(weights) {
 		return 0
 	}
@@ -22,10 +20,8 @@ func dotStridePure(weights []float32, v []float32, vOff, vStride, n int) float32
 	return sum
 }
 
-// DotStrideBlock dst[i] = sum(weights[t] * v[vOff + t*vStride + i]) for t in [0,n), i in [0,len(dst)) Weighted sum of n rows of v (row stride vStride), SIMD when available
-var DotStrideBlock = dotStrideBlockPure
-
-func dotStrideBlockPure(dst, weights, v []float32, vOff, vStride, n int) {
+// DotStrideBlock dst[i] = sum(weights[t] * v[vOff + t*vStride + i]) for t in [0,n), i in [0,len(dst))
+func DotStrideBlock(dst, weights, v []float32, vOff, vStride, n int) {
 	d := len(dst)
 	clear(dst)
 	if n <= 0 || d == 0 || n > len(weights) {
@@ -39,14 +35,4 @@ func dotStrideBlockPure(dst, weights, v []float32, vOff, vStride, n int) {
 			dst[i] += w * x
 		}
 	}
-}
-
-// blockInRange reports whether the vectorized DotStrideBlock kernels may touch the given memory
-func blockInRange(dst, weights, v []float32, vOff, vStride, n int) bool {
-	d := len(dst)
-	if n <= 0 || d == 0 || n > len(weights) || vStride < d || vOff < 0 {
-		return false
-	}
-
-	return vOff+(n-1)*vStride+d <= len(v)
 }

@@ -251,22 +251,6 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	stops := parseStop(req.Stop)
-	msgs := make([]chat.Message, 0, len(req.Messages))
-	for _, m := range req.Messages {
-		if contentHasMultimodal(m.Content) {
-			writeAPIError(w, http.StatusBadRequest, "multimodal message content is not supported (text only)", "invalid_request_error")
-			return
-		}
-
-		content := parseChatMessageContent(m.Content)
-		msgs = append(msgs, chat.Message{
-			Role:       m.Role,
-			Content:    content,
-			Name:       m.Name,
-			ToolCallID: m.ToolCallID,
-			ToolCalls:  m.ToolCalls,
-		})
-	}
 
 	if err := chat.ValidateTools(req.Tools); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
@@ -288,6 +272,34 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
 		return
+	}
+
+	allowMultimodal := slot.engine != nil && slot.engine.HasVision()
+
+	msgs := make([]chat.Message, 0, len(req.Messages))
+	var images [][]byte
+	for _, m := range req.Messages {
+		if contentHasMultimodal(m.Content) && !allowMultimodal {
+			writeAPIError(w, http.StatusBadRequest, "multimodal message content is not supported (attach -mmproj / LoadOptions.MMProj)", "invalid_request_error")
+			return
+		}
+		if allowMultimodal {
+			imgs, err := extractImageBytes(m.Content)
+			if err != nil {
+				writeAPIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
+				return
+			}
+			images = append(images, imgs...)
+		}
+
+		content := parseChatMessageContent(m.Content)
+		msgs = append(msgs, chat.Message{
+			Role:       m.Role,
+			Content:    content,
+			Name:       m.Name,
+			ToolCallID: m.ToolCallID,
+			ToolCalls:  m.ToolCalls,
+		})
 	}
 
 	var meta format.Metadata
@@ -331,12 +343,12 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	fp := systemFingerprint(modelName)
 	if req.Stream {
 		includeUsage := req.StreamOptions != nil && req.StreamOptions.IncludeUsage
-		s.serveChatStream(w, conv, prompt, modelName, genParams, includeUsage, len(req.Tools) > 0 || respFmt.buffersOutput(), stops, respFmt, fp, toolChoice, parallelToolCalls)
+		s.serveChatStream(w, conv, prompt, modelName, genParams, includeUsage, len(req.Tools) > 0 || respFmt.buffersOutput(), stops, respFmt, fp, toolChoice, parallelToolCalls, images)
 		return
 	}
 
 	snap := conv.TokenCount()
-	sess, err := conv.StartGeneration(prompt)
+	sess, err := conv.StartGenerationMultimodal(prompt, images)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, err.Error(), "server_error")
 		return
@@ -458,7 +470,7 @@ func enforceResponseFormat(rf parsedRF, parsed chat.ParsedAssistant) error {
 	}
 }
 
-func (s *Server) serveChatStream(w http.ResponseWriter, conv *runtime.Conversation, prompt, model string, params runtime.GenerateParams, includeUsage, bufferOutput bool, stops []string, respFmt parsedRF, fingerprint string, toolChoice any, parallelToolCalls bool) {
+func (s *Server) serveChatStream(w http.ResponseWriter, conv *runtime.Conversation, prompt, model string, params runtime.GenerateParams, includeUsage, bufferOutput bool, stops []string, respFmt parsedRF, fingerprint string, toolChoice any, parallelToolCalls bool, images [][]byte) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeAPIError(w, http.StatusInternalServerError, "streaming is not supported", "server_error")
@@ -466,7 +478,7 @@ func (s *Server) serveChatStream(w http.ResponseWriter, conv *runtime.Conversati
 	}
 
 	snap := conv.TokenCount()
-	sess, err := conv.StartGeneration(prompt)
+	sess, err := conv.StartGenerationMultimodal(prompt, images)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, err.Error(), "server_error")
 		return

@@ -14,8 +14,8 @@ func TestRunEmptyBatch(t *testing.T) {
 }
 
 func TestRunBatchTooLarge(t *testing.T) {
-	err := Run("mistral", 2, 1, 0, []int{1, 2, 3}, false, nil, nil, nil, nil, nil)
-	if err == nil || err.Error() != "mistral: batch=3 > n_batch=2" {
+	err := Run("qwen2", 2, 1, 0, []int{1, 2, 3}, false, nil, nil, nil, nil, nil)
+	if err == nil || err.Error() != "qwen2: batch=3 > n_batch=2" {
 		t.Fatalf("got %v", err)
 	}
 }

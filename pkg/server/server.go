@@ -339,14 +339,6 @@ type modelRef struct {
 	EmbeddingLength int    `json:"embedding_length,omitempty"`
 }
 
-// resolveModelID returns the default model id (first slot). Kept for callers/tests.
-func (s *Server) resolveModelID() string {
-	if slot := s.defaultSlot(); slot != nil {
-		return slot.id
-	}
-	return "model"
-}
-
 func (slot *modelSlot) modelRef() modelRef {
 	ref := modelRef{
 		ID:      slot.id,

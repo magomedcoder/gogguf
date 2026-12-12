@@ -406,20 +406,9 @@ int gguf_cuda_logits_from_device( cuda_driver_t *drv, CUcontext ctx, CUfunction 
 // gguf_cuda_rmsnorm RMSNorm on GPU
 int gguf_cuda_rmsnorm(cuda_driver_t *drv, CUcontext ctx, CUfunction fn, const float *x, const float *weight, float *out, int n, float eps);
 
-// gguf_cuda_layernorm LayerNorm+bias on GPU: (x-mean)/sqrt(var+eps)*w + b
-int gguf_cuda_layernorm(cuda_driver_t *drv, CUcontext ctx, CUfunction fn, const float *x, const float *weight, const float *bias, float *out, int n, float eps);
-
-// gguf_cuda_gelu tanh-approx GELU in-place on a host buffer
-int gguf_cuda_gelu(cuda_driver_t *drv, CUcontext ctx, CUfunction fn, float *x, int n);
-
-// gguf_cuda_layernorm_resid: LayerNorm+bias of d_resid into d_vec, then DtoH dst (Phi-2 residency)
-int gguf_cuda_layernorm_resid(cuda_driver_t *drv, CUcontext ctx, CUfunction fn_ln, gguf_matmul_pool_t *pool, CUdeviceptr d_weight, CUdeviceptr d_bias, float *dst, int n, float eps);
 
 // gguf_cuda_resid_add: d_resid += delta (host), residual stays on device
 int gguf_cuda_resid_add(cuda_driver_t *drv, CUcontext ctx, CUfunction fn_add, gguf_matmul_pool_t *pool, const float *delta, int n);
-
-// gguf_cuda_logits_from_device_layernorm: LayerNorm+bias(d_resid) + lm_head; DtoH only logits (Phi-2)
-int gguf_cuda_logits_from_device_layernorm( cuda_driver_t *drv, CUcontext ctx, CUfunction fn_matmul, CUfunction fn_ln, gguf_matmul_pool_t *pool, CUdeviceptr d_out_norm_w, CUdeviceptr d_out_norm_b, CUdeviceptr d_head, float *logits, int vocab, int embd, float eps );
 
 // gguf_cuda_rope_heads RoPE for nHeads heads (cos/sin on CPU, rotate on GPU)
 int gguf_cuda_rope_heads(cuda_driver_t *drv, CUcontext ctx, CUfunction fn, float *v, const float *cos_tbl, const float *sin_tbl, int nheads, int head_dim, int half);
@@ -545,7 +534,7 @@ void gguf_cuda_attn_pool_free(cuda_driver_t *drv, gguf_attn_pool_t *pool);
 // After successful attn lies in matmul_pool.d_vec and skip_attn_htod=1 for residual.
 // If pool->resid_on_device and d_attn_norm != 0, h computed on GPU as RMSNorm(d_resid)
 // and host buffer h is not read (may be NULL).
-// d_q_norm / d_k_norm == 0 - layer without QK-norm (Llama / Mistral).
+// d_q_norm / d_k_norm == 0 - layer without QK-norm.
 // rope_mode distinguishes graph cache for fn_rope: 0 = NeoX, 1 = Llama NORM.
 int gguf_cuda_qkv_rope_attn_device(
     cuda_driver_t *drv,

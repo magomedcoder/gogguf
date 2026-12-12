@@ -16,7 +16,6 @@ Place models under `models/` with fixed names (no test env overrides):
 
 - `models/Qwen3-1.7B-Q8_0.gguf`
 - `models/Llama-3.2-1B-Instruct-Q8_0.gguf` (optional)
-- `models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf` (optional)
 
 Fixtures: `test/fixtures/`.
 
@@ -32,16 +31,15 @@ go test -tags=integration ./test/integration/...
 
 CI (`.github/workflows/ci.yml`):
 
-| Job                   | What runs                                                                 | Models / notes                                                                 |
-|-----------------------|---------------------------------------------------------------------------|--------------------------------------------------------------------------------|
-| `test`                | `go vet` + `go test ./...` + CLI build + `gogguf` usage smoke             | no GGUF; matrix: Linux / Windows / macOS                                       |
-| `cross-build`         | CPU cross-compile `gogguf` + `tools`                                      | linux/darwin/windows * amd64/arm64                                             |
-| `integration-qwen`    | `./pkg/model/qwen3/` + `-tags=integration` (skip Mistral/Llama)           | Qwen3-1.7B (actions/cache + GGUF magic check)                                  |
-| `integration-llama`   | `-tags=integration -run TestLlama32`                                      | Llama-3.2-1B (cached)                                                          |
-| `integration-mistral` | `-tags=integration -run TestMistral`                                      | Mistral-7B (~4.4GB); **not on PRs** - `main` push + `workflow_dispatch` only   |
-| `cuda`                | `-tags=cuda` device/model packages + CPU<->GPU integration                | same Qwen cache key; **skips** GPU tests without NVIDIA                        |
-| `metal-static`        | `-tags metal ./pkg/device/metal/...` (fakeGPU + MSL/driver static)        | Linux; no Apple GPU                                                            |
-| `metal-macos`         | cgo `go build -tags metal` + `go test -tags metal ./pkg/device/metal/...` | macOS; on-device parity **skips** without Metal; no HF `-ngl`                  |
+| Job                 | What runs                                                                 | Models / notes                                                |
+|---------------------|---------------------------------------------------------------------------|---------------------------------------------------------------|
+| `test`              | `go vet` + `go test ./...` + CLI build + `gogguf` usage smoke             | no GGUF; matrix: Linux / Windows / macOS                      |
+| `cross-build`       | CPU cross-compile `gogguf` + `tools`                                      | linux/darwin/windows * amd64/arm64                            |
+| `integration-qwen`  | `./pkg/model/qwen3/` + `-tags=integration`                                | Qwen3-1.7B (actions/cache + GGUF magic check)                 |
+| `integration-llama` | `-tags=integration -run TestLlama32`                                      | Llama-3.2-1B (cached)                                         |
+| `cuda`              | `-tags=cuda` device/model packages + CPU<->GPU integration                | same Qwen cache key; **skips** GPU tests without NVIDIA       |
+| `metal-static`      | `-tags metal ./pkg/device/metal/...` (fakeGPU + MSL/driver static)        | Linux; no Apple GPU                                           |
+| `metal-macos`       | cgo `go build -tags metal` + `go test -tags metal ./pkg/device/metal/...` | macOS; on-device parity **skips** without Metal; no HF `-ngl` |
 
 Release (`.github/workflows/release.yml`): on `v*` tags, cross-builds CPU `gogguf`/`tools` for linux/darwin/windows * amd64/arm64 and attaches them to a GitHub Release.
 
@@ -71,10 +69,6 @@ Locally (same URLs as CI):
 # Llama 3.2 1B Instruct
 curl -L -o models/Llama-3.2-1B-Instruct-Q8_0.gguf https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q8_0.gguf
 
-# Mistral 7B Instruct v0.2
-curl -fL -o models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf \
-  https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.2-GGUF/resolve/main/mistral-7b-instruct-v0.2.Q4_K_M.gguf
-test "$(head -c 4 models/Mistral-7B-Instruct-v0.2-Q4_K_M.gguf)" = "GGUF"
 ```
 
 ## OpenAI SDK smoke

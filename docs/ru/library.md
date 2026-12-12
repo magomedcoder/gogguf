@@ -61,6 +61,10 @@ vec, tokens, err := engine.EmbedText("hello")
 | `TensorSplit`                                           | пропорции слоёв для multi-GPU                                                          |
 | `GPU`                                                   | готовый `device.Backend`; иначе CUDA открывается при `NGL > 0`                         |
 | `HiddenResidency` / `QKVResidency` / `AttnFFNResidency` | `*bool` вкл/выкл fused GPU paths; `nil` = вкл.                                         |
+| `EnableMTP`                                             | qwen4exp: draft logits из MTP/nextn head (как CLI `-mtp`)                              |
+| `MMProj`                                                | CLIP/mmproj GGUF для vision у qwen4exp (`-mmproj`)                                     |
+
+MTP: `GenerateParams.EnableMTP`. Images: `GenerateParams.Images` / `StartGenerationMultimodal` при `HasVision`.
 
 Платформы GPU: [platforms.md](platforms.md). Hub env (`-hf`): [cli.md](cli.md#переменные-окружения-hugging-face).
 

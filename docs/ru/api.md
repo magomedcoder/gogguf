@@ -31,14 +31,14 @@ curl -s 127.0.0.1:8000/v1/models -H "X-API-Key: secret"
 {"error":{"message":"...","type":"invalid_request_error"}}
 ```
 
-| Status | Типичный `type`          | Примеры                                            |
-|--------|--------------------------|----------------------------------------------------|
-| 400    | `invalid_request_error`  | валидация, неизвестный `model`, bad tools/schema   |
-| 401    | `authentication_error`   | нет/неверный API key                               |
-| 404    | `invalid_request_error`  | неизвестный route или model id                     |
-| 405    | `invalid_request_error`  | неверный HTTP method                               |
-| 429    | `rate_limit_error`       | превышен `--rate-limit`                            |
-| 500    | `server_error`           | сбой engine/generation                             |
+| Status | Типичный `type`         | Примеры                                          |
+|--------|-------------------------|--------------------------------------------------|
+| 400    | `invalid_request_error` | валидация, неизвестный `model`, bad tools/schema |
+| 401    | `authentication_error`  | нет/неверный API key                             |
+| 404    | `invalid_request_error` | неизвестный route или model id                   |
+| 405    | `invalid_request_error` | неверный HTTP method                             |
+| 429    | `rate_limit_error`      | превышен `--rate-limit`                          |
+| 500    | `server_error`          | сбой engine/generation                           |
 
 После старта SSE mid-flight ошибки идут как SSE `data:` с тем же `error` (не отдельный HTTP status). Лучше валидировать запрос до stream.
 
@@ -129,7 +129,7 @@ Embeddings не делают `Reset()` чужого chat KV: после embeddin
 - `parallel_tool_calls=false` обрезает до первого call; `finish_reason` остаётся `tool_calls`, если calls есть.
 - Stream: при `tools` вывод буферизуется; затем content (если есть), incremental `delta.tool_calls` (id/type/name, потом `arguments`), finish + `[DONE]`.
 
-`content` - строка или массив `{type:"text", text:"..."}`. Не-text части (например `image_url`) -> **400**.
+`content` - строка или массив `{type:"text", text:"..."}`. Не-text части (например `image_url`) -> **400**, если у модели нет `HasVision` (qwen4exp с `-mmproj`). Иначе `data:` base64 images кодируются и идут visual prefill перед текстом.
 
 В messages поддерживаются `tool_calls` (assistant) и `tool_call_id` / `name` (role `tool`).
 

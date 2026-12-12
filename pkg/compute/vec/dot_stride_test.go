@@ -58,7 +58,7 @@ func TestVecScaleInPlaceMatchesPure(t *testing.T) {
 	}
 }
 
-func TestDotStrideMatchesPure(t *testing.T) {
+func TestDotStride(t *testing.T) {
 	for _, n := range []int{1, 3, 7, 8, 9, 16, 31, 64, 100} {
 		for _, stride := range []int{1, 2, 5, 64, 129} {
 			for _, off := range []int{0, 3} {
@@ -73,7 +73,10 @@ func TestDotStrideMatchesPure(t *testing.T) {
 				}
 
 				got := DotStride(weights, v, off, stride, n)
-				want := dotStridePure(weights, v, off, stride, n)
+				var want float32
+				for t := range n {
+					want += weights[t] * v[off+t*stride]
+				}
 				if math.Abs(float64(got-want)) > 1e-3*(1+math.Abs(float64(want))) {
 					t.Fatalf("n=%d stride=%d off=%d: got %v want %v", n, stride, off, got, want)
 				}
@@ -92,7 +95,7 @@ func TestDotStrideEdgeCases(t *testing.T) {
 	}
 }
 
-func benchDotStride(b *testing.B, fn func([]float32, []float32, int, int, int) float32) {
+func BenchmarkDotStride(b *testing.B) {
 	const n, stride = 512, 128
 	w := make([]float32, n)
 	v := make([]float32, n*stride)
@@ -105,19 +108,11 @@ func benchDotStride(b *testing.B, fn func([]float32, []float32, int, int, int) f
 
 	b.ResetTimer()
 	for range b.N {
-		fn(w, v, 3, stride, n)
+		DotStride(w, v, 3, stride, n)
 	}
 }
 
-func BenchmarkDotStride(b *testing.B) {
-	benchDotStride(b, DotStride)
-}
-
-func BenchmarkDotStridePure(b *testing.B) {
-	benchDotStride(b, dotStridePure)
-}
-
-func TestDotStrideBlockMatchesPure(t *testing.T) {
+func TestDotStrideBlock(t *testing.T) {
 	for _, d := range []int{1, 3, 4, 7, 8, 12, 16, 31, 32, 40, 64, 80, 128} {
 		for _, n := range []int{1, 2, 5, 33} {
 			for _, extra := range []int{0, 24} {
@@ -134,16 +129,17 @@ func TestDotStrideBlockMatchesPure(t *testing.T) {
 				}
 
 				got := make([]float32, d)
-				want := make([]float32, d)
 				for i := range got {
-					got[i] = 99 // must be overwritten
+					got[i] = 99
 				}
-
 				DotStrideBlock(got, weights, v, off, stride, n)
-				dotStrideBlockPure(want, weights, v, off, stride, n)
-				for i := range want {
-					if math.Abs(float64(got[i]-want[i])) > 1e-4*(1+math.Abs(float64(want[i]))) {
-						t.Fatalf("d=%d n=%d stride=%d [%d]: got %v want %v", d, n, stride, i, got[i], want[i])
+				for i := range d {
+					var want float32
+					for t := range n {
+						want += weights[t] * v[off+t*stride+i]
+					}
+					if math.Abs(float64(got[i]-want)) > 1e-4*(1+math.Abs(float64(want))) {
+						t.Fatalf("d=%d n=%d stride=%d [%d]: got %v want %v", d, n, stride, i, got[i], want)
 					}
 				}
 			}
@@ -158,7 +154,6 @@ func BenchmarkDotStrideBlock(b *testing.B) {
 	for i := range w {
 		w[i] = float32(i%5) * 0.1
 	}
-
 	for i := range v {
 		v[i] = float32(i%9) * 0.1
 	}
@@ -167,17 +162,6 @@ func BenchmarkDotStrideBlock(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		DotStrideBlock(dst, w, v, 0, stride, n)
-	}
-}
-
-func BenchmarkDotStrideBlockPure(b *testing.B) {
-	const n, d, stride = 512, 128, 128
-	w := make([]float32, n)
-	v := make([]float32, n*stride)
-	dst := make([]float32, d)
-	b.ResetTimer()
-	for range b.N {
-		dotStrideBlockPure(dst, w, v, 0, stride, n)
 	}
 }
 

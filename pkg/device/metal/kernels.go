@@ -56,14 +56,12 @@ var PlannedKernels = []KernelPlan{
 	{Name: "matmul_vec_q3_k", Entries: []string{"MatMulVecQ3_KCached"}, Notes: "Q3_K super-blocks"},
 	{Name: "matmul_vec_q8_k", Entries: []string{"MatMulVecQ8_KCached"}, Notes: "Q8_K super-blocks"},
 	{Name: "rmsnorm", Entries: []string{"RMSNormInto", "QKVRoPEAttentionQuantCached", "AttnFFNResidualQuantCached", "LogitsFromDevice"}, Notes: "threadgroup reduction; B2 launches it per row (rows = nHeads for QK-norm) and on the device-resident residual"},
-	{Name: "layernorm", Entries: []string{"LayerNormBiasInto", "LayerNormResidInto", "LogitsFromDeviceLayerNorm"}, Notes: "mean/var + bias (Phi-2)"},
-	{Name: "gelu", Entries: []string{"GELUInPlace"}, Notes: "tanh-approx GELU (Phi-2 FFN)"},
 	{Name: "rope_heads", Entries: []string{"ApplyRoPEHeads", "ApplyRoPEHeadsScaled", "QKVRoPEAttentionQuantCached"}, Notes: "NeoX layout; Scaled = YaRN/LongRoPE tables"},
 	{Name: "rope_heads_norm", Entries: []string{"ApplyRoPEHeadsNorm", "QKVRoPEAttentionQuantCached"}, Notes: "B2: Llama NORM layout, adjacent pairs (2i, 2i+1), same host cos/sin table as rope_heads; fused QKV picks it for compute.RoPENorm"},
 	{Name: "swiglu", Entries: []string{"SwiGLUInPlace", "FFNSwiGLUQuantCached", "FFNSwiGLUMatQuantCached", "AttnFFNResidualGeGLUQuantCached"}, Notes: "SiLU(gate)*up (B2: fused FFN for Q8_0 / Q4_0 / Q4_K / Q5_K / Q6_K; B3: batch FFN, whole [batch][ffn] in one launch); GeGLU variant for FFNGeGLUQuantCached / AttnFFNResidualGeGLUQuantCached stays planned"},
 	{Name: "attn_qk_softmax_v", Entries: []string{"AttentionScoresInto", "AttentionScoresKV", "AttentionScoresKVBatch", "QKVRoPEAttentionQuantCached"}, Notes: "GQA attention over GPU KV cache; B3 batch = one launch per query row (causal seqLen = pastLen+i+1) encoded into one command buffer; flash-style fused variant later"},
 	{Name: "kv_append", Entries: []string{"KVCacheInit", "KVCacheAppend", "KVCacheAppendN", "KVCacheDropOldest", "KVCacheRebuildFromHost"}, Notes: "unified-memory MTLBuffer KV per layer"},
-	{Name: "add", Entries: []string{"HiddenUpload", "HiddenDownload", "HiddenResident", "AttnFFNResidualQuantCached", "ResidAdd"}, Notes: "B2: a[i] += b[i] residual add; the residual stream lives in a MTLBuffer between layers (hidden_resident). ResidAdd (host delta, Phi-2) stays planned"},
+	{Name: "add", Entries: []string{"HiddenUpload", "HiddenDownload", "HiddenResident", "AttnFFNResidualQuantCached", "ResidAdd"}, Notes: "B2: a[i] += b[i] residual add; the residual stream lives in a MTLBuffer between layers (hidden_resident). ResidAdd (host delta) stays planned"},
 	{Name: "matmul_mat_q8_0", Entries: []string{"MatMulMatQ8_0CachedInto", "FFNSwiGLUMatQuantCached"}, Notes: "B3: batched Q8_0 GEMM for prefill (-b), CUDA-parity thread-per-(batch,row) output, one launch for W*X[batch]; simdgroup_matrix tiled GEMM is a follow-up (needs a Mac to tune); other quants / F32 loop the matvec kernels inside MatMulMat*"},
 }
 

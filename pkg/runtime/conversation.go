@@ -64,6 +64,17 @@ func (conv *Conversation) DecodeTokens(ids []int) string {
 
 // StartGeneration encodes the prompt, runs incremental prefill and returns a decode session.
 func (conv *Conversation) StartGeneration(prompt string) (*GenerationSession, error) {
+	return conv.StartGenerationMultimodal(prompt, nil)
+}
+
+// StartGenerationMultimodal prefills images then text. Images clear conversation KV cache (visual tokens are not part of the text prefix).
+func (conv *Conversation) StartGenerationMultimodal(prompt string, images [][]byte) (*GenerationSession, error) {
+	if len(images) > 0 {
+		conv.Reset()
+
+		return conv.ctx.StartGenerationMultimodal(prompt, images)
+	}
+
 	promptTokens, err := conv.ctx.tok.Encode(prompt)
 	if err != nil {
 		return nil, err
@@ -200,6 +211,7 @@ func (conv *Conversation) startGenerationTokens(promptTokens []int) (*Generation
 	return &GenerationSession{
 		ctx:          conv.ctx,
 		promptTokens: promptTokens,
+		prefillLen:   len(promptTokens),
 		logits:       logits,
 	}, nil
 }

@@ -81,15 +81,6 @@ func (CPUBackend) RMSNormInto(dst, x, weight []float32, eps float32) error {
 	return compute.RMSNormInto(dst, x, weight, eps)
 }
 
-func (CPUBackend) LayerNormBiasInto(dst, x, weight, bias []float32, eps float32) error {
-	return compute.LayerNormInto(dst, x, weight, bias, eps)
-}
-
-func (CPUBackend) GELUInPlace(x []float32) error {
-	compute.GELUInPlace(x)
-	return nil
-}
-
 func (CPUBackend) ApplyRoPEHeads(v []float32, nHeads, headDim, pos int, freqBase float32) error {
 	compute.ApplyRoPEHeads(v, nHeads, headDim, pos, freqBase)
 	return nil
@@ -443,15 +434,7 @@ func (CPUBackend) LogitsFromDevice(dtype.DType, string, []float32, string, []byt
 	return ErrHiddenUnavailable
 }
 
-func (CPUBackend) LayerNormResidInto([]float32, []float32, []float32, string, string, float32) error {
-	return ErrHiddenUnavailable
-}
-
 func (CPUBackend) ResidAdd([]float32) error {
-	return ErrHiddenUnavailable
-}
-
-func (CPUBackend) LogitsFromDeviceLayerNorm(dtype.DType, string, string, []float32, []float32, string, []byte, []float32, []float32, int, int, float32) error {
 	return ErrHiddenUnavailable
 }
 

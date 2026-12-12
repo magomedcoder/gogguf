@@ -36,6 +36,8 @@ func runRun(args []string) error {
 	fs.IntVar(nBatch, "n-batch", 32, "alias for -b")
 	dev := fs.String("dev", "", "GPU for offload: \"1\" or \"0,1\" (multi-GPU layer split)")
 	tensorSplit := fs.String("tensor-split", "", "layer proportions per device with -dev 0,1, e.g. 0.6,0.4")
+	mtp := fs.Bool("mtp", false, "qwen4exp: enable MTP draft head for next-token logits")
+	mmproj := fs.String("mmproj", "", "qwen4exp: path to CLIP/mmproj GGUF for vision")
 
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -59,14 +61,26 @@ func runRun(args []string) error {
 		NBatch:      *nBatch,
 		GPUDevices:  devices,
 		TensorSplit: tsplit,
+		EnableMTP:   *mtp,
+		MMProj:      *mmproj,
 	})
 	if err != nil {
 		return err
 	}
 	defer engine.Close()
+
 	if *ngl > 0 {
 		fmt.Fprintf(os.Stderr, "GPU offload: %d layers on %s\n", *ngl, engine.GPUDescription())
 	}
+
+	if *mtp {
+		fmt.Fprintln(os.Stderr, "MTP draft: enabled")
+	}
+
+	if *mmproj != "" {
+		fmt.Fprintf(os.Stderr, "mmproj: %s\n", *mmproj)
+	}
+
 	if *nBatch > 1 {
 		if eff := engine.PrefillBatchSize(); eff < *nBatch {
 			fmt.Fprintf(os.Stderr, "n_batch: requested %d, using %d (arch clamp)\n", *nBatch, eff)
@@ -93,6 +107,7 @@ func runRun(args []string) error {
 		Sampler:       samp,
 		RepeatPenalty: float32(*repeatPenalty),
 		RepeatLastN:   *repeatLastN,
+		EnableMTP:     *mtp,
 	}
 
 	if *interactive {
