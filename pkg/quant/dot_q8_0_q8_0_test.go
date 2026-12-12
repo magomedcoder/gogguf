@@ -1,0 +1,98 @@
+package quant
+
+import (
+	"encoding/binary"
+	"math"
+	"testing"
+)
+
+func TestQuantizeQ8_0RoundTrip(t *testing.T) {
+	x := make([]float32, QK8_0)
+	for i := range x {
+		x[i] = float32(i-16) * 0.37
+	}
+
+	dst := make([]byte, BlockQ8_0Size)
+	if err := QuantizeQ8_0Into(dst, x, QK8_0); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := DequantBlockQ8_0(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range QK8_0 {
+		if math.Abs(float64(got[i]-x[i])) > 0.4 { // ~1/127 scale
+			t.Fatalf("i=%d got=%v want≈%v", i, got[i], x[i])
+		}
+	}
+}
+
+func TestDotQ8_0Q8_0MatchesFloat(t *testing.T) {
+	w := make([]byte, BlockQ8_0Size)
+	binary.LittleEndian.PutUint16(w[0:2], 0x3c00) // d=1
+	for i := range QK8_0 {
+		w[2+i] = byte(int8(i - 16))
+	}
+
+	x := make([]float32, QK8_0)
+	for i := range x {
+		x[i] = float32(i%7)*0.15 - 0.4
+	}
+
+	xQ := make([]byte, BlockQ8_0Size)
+	if err := QuantizeQ8_0Into(xQ, x, QK8_0); err != nil {
+		t.Fatal(err)
+	}
+
+	got := DotBlockQ8_0Q8_0Fast(w, xQ)
+	wantF, err := DotBlockQ8_0(w, x)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Q8*Q8 vs float·Q8: small quantization noise on x
+	if math.Abs(float64(got-wantF)) > 0.5 {
+		t.Fatalf("q8q8=%v float=%v", got, wantF)
+	}
+}
+
+func TestDotRowQ8_0Q8_0(t *testing.T) {
+	const nBlocks = 8
+	w := make([]byte, nBlocks*BlockQ8_0Size)
+	x := make([]float32, nBlocks*QK8_0)
+	for b := range nBlocks {
+		off := b * BlockQ8_0Size
+		binary.LittleEndian.PutUint16(w[off:], 0x3c00)
+		for i := range QK8_0 {
+			w[off+2+i] = byte(int8((b+i)%9 - 4))
+			x[b*QK8_0+i] = float32((b+i)%5)*0.2 - 0.4
+		}
+	}
+
+	xQ := make([]byte, nBlocks*BlockQ8_0Size)
+	if err := QuantizeQ8_0Into(xQ, x, len(x)); err != nil {
+		t.Fatal(err)
+	}
+
+	got := DotRowQ8_0Q8_0Fast(w, xQ, nBlocks)
+	var want float32
+	for b := range nBlocks {
+		want += DotBlockQ8_0Q8_0Fast(w[b*BlockQ8_0Size:], xQ[b*BlockQ8_0Size:])
+	}
+
+	if math.Abs(float64(got-want)) > 1e-3 {
+		t.Fatalf("row=%v sumBlocks=%v", got, want)
+	}
+}
+
+func TestFP32ToFP16RoundTrip(t *testing.T) {
+	for _, v := range []float32{0, 1, -1, 0.5, 127, 0.0078125} {
+		h := FP32ToFP16(v)
+		got := FP16ToFP32(h)
+		if math.Abs(float64(got-v)) > 0.01*math.Max(1, math.Abs(float64(v)))+1e-3 {
+			t.Fatalf("%v -> %v", v, got)
+		}
+	}
+}

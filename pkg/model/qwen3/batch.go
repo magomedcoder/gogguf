@@ -2,6 +2,7 @@ package qwen3
 
 import (
 	"github.com/magomedcoder/gogguf/pkg/compute"
+	"github.com/magomedcoder/gogguf/pkg/debug/profile"
 	"github.com/magomedcoder/gogguf/pkg/device"
 	"github.com/magomedcoder/gogguf/pkg/exec/dispatch"
 	"github.com/magomedcoder/gogguf/pkg/exec/prefill"
@@ -195,6 +196,8 @@ func (m *Model) forwardBlockBatch(layer, startPos, batch int) error {
 // attentionBatchCausalInto: causal multi-query attention for batch.
 // On GPU - device.AttentionScoresKVBatch (queries see past+i+1); else CPU reference.
 func (m *Model) attentionBatchCausalInto(attn, q []float32, layer, pastLen, batch int) error {
+	stop := m.prof.Time(profile.OpAttn)
+	defer stop()
 	if m.dev != nil && device.LayerOnGPU(layer, m.ngl, m.cfg.NumLayers) && !m.decode.GPUKVStale {
 		// single launch (fused attn_flash on CUDA) when the backend supports it, else per-query loop
 		if err := device.AttentionScoresKVBatch(m.dev, layer, attn, q, batch, pastLen, m.cfg.NumHeads, m.cfg.NumKVHeads, m.cfg.HeadDim); err == nil {
@@ -207,6 +210,8 @@ func (m *Model) attentionBatchCausalInto(attn, q []float32, layer, pastLen, batc
 
 // matmulBatchInto: W * X[batch] via MatMulMat*Cached on GPU or CPU MatMulMat*.
 func (m *Model) matmulBatchInto(name string, rows, cols int, x, out []float32, batch, layer int) error {
+	stop := m.prof.Time(profile.OpMatMul)
+	defer stop()
 	if m.dev != nil && device.LayerOnGPU(layer, m.ngl, m.cfg.NumLayers) {
 		if err := dispatch.MatMulMatGPUInto(m.dev, m.weights, name, rows, cols, x, batch, out); err == nil {
 			return nil

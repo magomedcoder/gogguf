@@ -3,6 +3,7 @@ package qwen3
 import (
 	"fmt"
 
+	"github.com/magomedcoder/gogguf/pkg/debug/profile"
 	"github.com/magomedcoder/gogguf/pkg/device"
 	"github.com/magomedcoder/gogguf/pkg/exec/gpuresid"
 	"github.com/magomedcoder/gogguf/pkg/exec/moe"
@@ -187,8 +188,10 @@ func (m *Model) syncHiddenFromDevice() error {
 	}
 
 	m.decode.ResidDevice = false
-
-	return m.dev.HiddenDownload(m.scratch.x[:m.cfg.EmbeddingDim])
+	stop := m.prof.Time(profile.OpSync)
+	err := m.dev.HiddenDownload(m.scratch.x[:m.cfg.EmbeddingDim])
+	stop()
+	return err
 }
 
 func attnFFNResidencyEnabled() bool {

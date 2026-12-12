@@ -46,7 +46,7 @@ text, err := conv.Generate(prompt, gogguf.GenerateParams{MaxTokens: 64, Sampler:
 ### Embeddings
 
 ```go
-vec, tokens, err := engine.EmbedText("hello")
+vec, tokens, err := engine.EmbedText("Привет")
 // или engine.EmbedTokens(tokenIDs)
 ```
 

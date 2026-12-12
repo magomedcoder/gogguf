@@ -116,16 +116,16 @@ curl -N 127.0.0.1:8000/v1/chat/completions \
 ## Перегенерация Qwen3-фикстур
 
 ```bash
-go run ./cmd/tools dumplogits -m models/Qwen3-1.7B-Q8_0.gguf -p Hello -o test/fixtures/qwen3_raw_hello_logits
-go run ./cmd/tools dumplogits -m models/Qwen3-1.7B-Q8_0.gguf --chat -p Hello -o test/fixtures/qwen3_chat_hello_logits
+go run ./cmd/tools dumplogits -m models/Qwen3-1.7B-Q8_0.gguf -p "Привет" -o test/fixtures/qwen3_raw_hello_logits
+go run ./cmd/tools dumplogits -m models/Qwen3-1.7B-Q8_0.gguf --chat -p "Привет" -o test/fixtures/qwen3_chat_hello_logits
 
-go run ./cmd/tools dumplayers -m models/Qwen3-1.7B-Q8_0.gguf -p Hello -o test/fixtures/qwen3_raw_hello_layers
-go run ./cmd/tools dumplayers -m models/Qwen3-1.7B-Q8_0.gguf --chat -p Hello -o test/fixtures/qwen3_chat_hello_layers
+go run ./cmd/tools dumplayers -m models/Qwen3-1.7B-Q8_0.gguf -p "Привет" -o test/fixtures/qwen3_raw_hello_layers
+go run ./cmd/tools dumplayers -m models/Qwen3-1.7B-Q8_0.gguf --chat -p "Привет" -o test/fixtures/qwen3_chat_hello_layers
 
-go run ./cmd/tools layerlogits -m models/Qwen3-1.7B-Q8_0.gguf -p Hello -top 5
-go run ./cmd/tools layerlogits -m models/Qwen3-1.7B-Q8_0.gguf --chat -p Hello -top 5
+go run ./cmd/tools layerlogits -m models/Qwen3-1.7B-Q8_0.gguf -p "Привет" -top 5
+go run ./cmd/tools layerlogits -m models/Qwen3-1.7B-Q8_0.gguf --chat -p "Привет" -top 5
 
-go run ./cmd/tools greedy -m models/Qwen3-1.7B-Q8_0.gguf --chat "Count from 1 to 20, one number per line." -n 50
+go run ./cmd/tools greedy -m models/Qwen3-1.7B-Q8_0.gguf --chat "Считайте от 1 до 20, по одному числу в строке" -n 50
 ```
 
 Дальше обновите JSON в `test/fixtures/`:

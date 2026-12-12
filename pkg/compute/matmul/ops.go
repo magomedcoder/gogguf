@@ -2,6 +2,7 @@ package matmul
 
 import (
 	"fmt"
+
 	cvec "github.com/magomedcoder/gogguf/pkg/compute/vec"
 
 	"github.com/magomedcoder/gogguf/pkg/quant"
@@ -75,7 +76,8 @@ func MatMulVecQ8_0(raw []byte, rows, cols int, vec []float32) ([]float32, error)
 	return out, nil
 }
 
-// MatMulVecQ8_0Into writes Q8_0 matmul to out [rows]
+// MatMulVecQ8_0Into writes Q8_0 matmul to out [rows].
+// Uses float*Q8 AVX2 with a multi-block row kernel (Q8*Q8/VNNI kept for GEMM / future).
 func MatMulVecQ8_0Into(raw []byte, rows, cols int, vec, out []float32) error {
 	if len(vec) != cols {
 		return fmt.Errorf("compute: len(vec)=%d, cols=%d", len(vec), cols)
@@ -118,13 +120,11 @@ func matMulVecQ8_0Rows(raw []byte, vec, out []float32, rowStart, rowEnd, blocksP
 			s2 += quant.DotBlockQ8_0Fast(raw[off2+bo:], xb)
 			s3 += quant.DotBlockQ8_0Fast(raw[off3+bo:], xb)
 		}
-
 		out[r] = s0
 		out[r+1] = s1
 		out[r+2] = s2
 		out[r+3] = s3
 	}
-
 	for ; r < rowEnd; r++ {
 		var sum float32
 		rowOff := r * stride

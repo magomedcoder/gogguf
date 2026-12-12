@@ -5,7 +5,7 @@
 Проверяет encode промпта и logits после prefill: top-5 токенов и greedy-следующий.
 
 ```bash
-go run ./cmd/tools debugtok ./models/Qwen3-4B-Q8_0.gguf "Hello"
+go run ./cmd/tools debugtok ./models/Qwen3-4B-Q8_0.gguf "Привет"
 ```
 
 ## `vocab`
@@ -16,6 +16,27 @@ go run ./cmd/tools debugtok ./models/Qwen3-4B-Q8_0.gguf "Hello"
 go run ./cmd/tools vocab ./models/Qwen3-4B-Q8_0.gguf
 ```
 
+## `profile`
+
+Разбивка wall-time по ops (matmul / attn / layer_gpu / sync / ...) для **prefill vs decode**, плюс опциональный `pprof`. Когда tok/s хуже llama.cpp - смотреть *куда* уходит время. Сейчас для **qwen3** (residency не отключается).
+
+```bash
+go build -o build/tools ./cmd/tools
+./build/tools profile -m models/Qwen3-4B-Q8_0.gguf -p "Привет, как дела?" -n 64
+./build/tools profile -m models/Qwen3-4B-Q8_0.gguf -p "Привет" -n 64 -ngl 999 --layers --json
+./build/tools profile -m models/Qwen3-4B-Q8_0.gguf -p "Привет" -n 32 --cpuprofile=cpu.pprof
+go tool pprof -http=:8080 cpu.pprof
+```
+
+| Флаг                            | Описание             |
+|---------------------------------|----------------------|
+| `--layers`                      | топ слоёв по wall ms |
+| `--cpuprofile` / `--memprofile` | файлы Go pprof       |
+| `--json`                        | отчёт + hints        |
+| `-ngl` / `-b` / `--chat`        | как у `bench`        |
+
+**Как читать:** 100% CPU по всем ядрам - норма: `ParallelForRows` забивает `GOMAXPROCS` на Q8_0 GEMV. Если `matmul` (CPU) или `layer_gpu` (GPU) ≥70%, отрыв от llama.cpp - в ядрах (SIMD/GEMM), не в glue. Сверять с `llama-bench` на том же GGUF / `-ngl` / `-b` / длине промпта.
+
 ## `bench`
 
 Замер скорости inference: TTFT, prefill/decode tok/s. Режим `--compare` - CPU vs GPU.
@@ -24,15 +45,17 @@ go run ./cmd/tools vocab ./models/Qwen3-4B-Q8_0.gguf
 # сборка GPU / ОС: platforms.md
 CGO_ENABLED=1 go build -tags cuda -o build/tools ./cmd/tools
 
-./build/tools bench -m ./models/Qwen3-4B-Q8_0.gguf -p "Hello" -n 128 --chat
-./build/tools bench -m model.gguf -p "Hello" -n 64 -ngl 28 --runs 3 --json
-./build/tools bench -m ./models/Qwen3-4B-Q8_0.gguf --chat -p "Hello" -n 32 --compare -c 2048 --runs 2 --warmup 1
+./build/tools bench -m ./models/Qwen3-4B-Q8_0.gguf -p "Привет" -n 128 --chat
+./build/tools bench -m model.gguf -p "Привет" -n 64 -ngl 28 --runs 3 --json
+./build/tools bench -m ./models/Qwen3-4B-Q8_0.gguf --chat -p "Привет" -n 32 --compare -c 2048 --runs 2 --warmup 1
+./build/tools bench -m models/Qwen3-4B-Q8_0.gguf -p "Привет" -n 64 --profile
+./build/tools bench -m models/Qwen3-4B-Q8_0.gguf -p "Привет" -n 64 --cpuprofile=cpu.pprof
 ```
 
 | Флаг                              | По умолчанию | Описание                                                                    |
 |-----------------------------------|--------------|-----------------------------------------------------------------------------|
 | `-m`                              | -            | путь к `.gguf`                                                              |
-| `-p`                              | `Hello`      | промпт                                                                      |
+| `-p`                              | `Привет`     | промпт                                                                      |
 | `-n`                              | `128`        | число decode-токенов                                                        |
 | `-ngl` / `-dev` / `-tensor-split` | -            | GPU - см. [platforms.md](platforms.md); при `--compare` `-ngl 0` = все слои |
 | `-b` / `--n-batch`                | `32`         | chunk prefill (dense=GEMM; MoE/MLA=serial tok; см. [cli.md](cli.md))        |
@@ -42,6 +65,8 @@ CGO_ENABLED=1 go build -tags cuda -o build/tools ./cmd/tools
 | `--warmup`                        | `1`          | прогревочных прогонов                                                       |
 | `--json`                          | `false`      | вывод в JSON                                                                |
 | `--compare`                       | `false`      | CPU (`ngl=0`) vs GPU (`-ngl`)                                               |
+| `--profile`                       | `false`      | разбивка ops после bench (qwen3; не с `--compare`)                          |
+| `--cpuprofile`                    | -            | pprof CPU на измеряемых прогонах                                            |
 
 `--compare` печатает prefill/decode tok/s. Устройство / VRAM: [platforms.md](platforms.md).
 
@@ -58,7 +83,7 @@ CGO_ENABLED=1 go build -tags cuda -o build/tools ./cmd/tools
 Для measurable prefill нужен **длинный** `-p` (≥512 токенов); один токен делает `prefill_tps` похожим на decode:
 
 ```bash
-PROMPT=$(python3 -c 'print("Hello world. "*200)')
+PROMPT=$(python3 -c 'print("Привет мир "*200)')
 CGO_ENABLED=1 go build -tags cuda -o build/tools ./cmd/tools/
 ./build/tools bench -m models/Qwen3-1.7B-Q8_0.gguf -p "$PROMPT" -n 128 -b 32 -ngl 999 --runs 3 --json
 ./llama-bench -m models/Qwen3-1.7B-Q8_0.gguf -p 512 -n 128 -ngl 999 -b 32
@@ -76,7 +101,7 @@ CGO_ENABLED=1 go build -tags cuda -o build/tools ./cmd/tools/
 
 ```bash
 # GoGGUF (Metal-сборка: cgo + Xcode command line tools)
-PROMPT=$(python3 -c 'print("Hello world. "*200)')   # ~600 токенов
+PROMPT=$(python3 -c 'print("Привет мир "*200)')   # ~600 токенов
 go test -tags metal ./pkg/device/metal/             # сначала parity (GPU-тесты skip без Metal)
 go build -tags metal -o build/tools ./cmd/tools/
 ./build/tools bench -m models/Qwen3-1.7B-Q8_0.gguf -p "$PROMPT" -n 128 -b 1  -ngl 999 --runs 3 --json   # baseline без GEMM
@@ -94,7 +119,7 @@ go build -tags metal -o build/tools ./cmd/tools/
 Greedy decode N токенов в JSON (token IDs) для сверки с golden.
 
 ```bash
-go run ./cmd/tools greedy -m models/Qwen3-4B-Q8_0.gguf --chat "Hello" -n 50
+go run ./cmd/tools greedy -m models/Qwen3-4B-Q8_0.gguf --chat "Привет" -n 50
 ```
 
 ## `debuglayers`
@@ -102,7 +127,7 @@ go run ./cmd/tools greedy -m models/Qwen3-4B-Q8_0.gguf --chat "Hello" -n 50
 Послойный RMS после embed/каждого слоя + итоговые top logits.
 
 ```bash
-go run ./cmd/tools debuglayers -m ./models/Qwen3-4B-Q8_0.gguf -p "Hello"
+go run ./cmd/tools debuglayers -m ./models/Qwen3-4B-Q8_0.gguf -p "Привет"
 ```
 
 ## `layerlogits`
@@ -110,7 +135,7 @@ go run ./cmd/tools debuglayers -m ./models/Qwen3-4B-Q8_0.gguf -p "Hello"
 Greedy next и top-k logits по слоям (генератор JSON fixture).
 
 ```bash
-go run ./cmd/tools layerlogits -m models/Qwen3-4B-Q8_0.gguf --chat -p "Hello" -top 5
+go run ./cmd/tools layerlogits -m models/Qwen3-4B-Q8_0.gguf --chat -p "Привет" -top 5
 ```
 
 ## `dumplogits`
@@ -118,7 +143,7 @@ go run ./cmd/tools layerlogits -m models/Qwen3-4B-Q8_0.gguf --chat -p "Hello" -t
 Полный vocab logits после prefill -> `prefix.bin` + `prefix.json`.
 
 ```bash
-go run ./cmd/tools dumplogits -m models/Qwen3-4B-Q8_0.gguf -p Hello -o test/fixtures/qwen3_raw_hello_logits
+go run ./cmd/tools dumplogits -m models/Qwen3-4B-Q8_0.gguf -p Привет -o test/fixtures/qwen3_raw_hello_logits
 ```
 
 ## `comparelogits`
@@ -128,7 +153,7 @@ go run ./cmd/tools dumplogits -m models/Qwen3-4B-Q8_0.gguf -p Hello -o test/fixt
 ```bash
 go run ./cmd/tools comparelogits -a test/fixtures/qwen3_raw_hello_logits -b test/fixtures/qwen3_raw_hello_logits
 
-CGO_ENABLED=1 go run -tags cuda ./cmd/tools comparelogits -m models/Qwen3-4B-Q8_0.gguf -p Hello -tol 0.01 -align
+CGO_ENABLED=1 go run -tags cuda ./cmd/tools comparelogits -m models/Qwen3-4B-Q8_0.gguf -p Привет -tol 0.01 -align
 ```
 
 ## `dumplayers`
@@ -136,9 +161,9 @@ CGO_ENABLED=1 go run -tags cuda ./cmd/tools comparelogits -m models/Qwen3-4B-Q8_
 Embed + hidden после каждого слоя -> `prefix.bin` + `prefix.json`.
 
 ```bash
-go run ./cmd/tools dumplayers -m models/Qwen3-4B-Q8_0.gguf -p Hello -o test/fixtures/qwen3_raw_hello_layers
+go run ./cmd/tools dumplayers -m models/Qwen3-4B-Q8_0.gguf -p Привет -o test/fixtures/qwen3_raw_hello_layers
 
-go run ./cmd/tools dumplayers -m models/Qwen3-4B-Q8_0.gguf --chat -p Hello -o test/fixtures/qwen3_chat_hello_layers
+go run ./cmd/tools dumplayers -m models/Qwen3-4B-Q8_0.gguf --chat -p Привет -o test/fixtures/qwen3_chat_hello_layers
 ```
 
 ## `comparelayers`
@@ -148,7 +173,7 @@ go run ./cmd/tools dumplayers -m models/Qwen3-4B-Q8_0.gguf --chat -p Hello -o te
 ```bash
 go run ./cmd/tools comparelayers -a test/fixtures/qwen3_raw_hello_layers -b test/fixtures/qwen3_raw_hello_layers
 
-CGO_ENABLED=1 go run -tags cuda ./cmd/tools comparelayers -m models/Qwen3-4B-Q8_0.gguf -p Hello -tol 0.01
+CGO_ENABLED=1 go run -tags cuda ./cmd/tools comparelayers -m models/Qwen3-4B-Q8_0.gguf -p Привет -tol 0.01
 ```
 
 ## Qwen4 (`qwen4exp`)
@@ -165,8 +190,8 @@ Golden / micro (Lynxpda/micro-qwen4exp, случайные веса - load+де�
 ```bash
 GOGGUF_QWEN4_GGUF=models/micro-qwen4exp-realqsa-Q4_K_M.gguf go test ./pkg/model/qwen4 -count=1
 # paired vs llama.cpp на реальных весах:
-./build/tools greedy -m "$GOGGUF_QWEN4_GGUF" -p "Hello" -n 8
-llama-cli -m "$GOGGUF_QWEN4_GGUF" -n 8 --temp 0 -p "Hello"
+./build/tools greedy -m "$GOGGUF_QWEN4_GGUF" -p "Привет" -n 8
+llama-cli -m "$GOGGUF_QWEN4_GGUF" -n 8 --temp 0 -p "Привет"
 ```
 
 CUDA integration: `go test -tags cuda ./pkg/model/qwen4 -run CUDA` (skip без GPU). Metal fused GDN/QSA - follow-up волны B.

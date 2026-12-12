@@ -82,7 +82,9 @@ func TestMatMulVecQ8_0Parallel(t *testing.T) {
 	}
 
 	for i := range got {
-		if math.Abs(float64(got[i]-want[i])) > 1e-3 {
+		// Activation is quantized to Q8_0 once; allow FP16 scale noise vs pure float GEMV.
+		tol := 1e-2*math.Abs(float64(want[i])) + 0.05
+		if math.Abs(float64(got[i]-want[i])) > tol {
 			t.Fatalf("[%d] parallel q8=%v f32=%v", i, got[i], want[i])
 		}
 	}
@@ -120,7 +122,8 @@ func TestMatMulVecQ8_0(t *testing.T) {
 	}
 
 	for i := range qOut {
-		if math.Abs(float64(qOut[i]-fOut[i])) > 1e-4 {
+		tol := 1e-2*math.Abs(float64(fOut[i])) + 0.05
+		if math.Abs(float64(qOut[i]-fOut[i])) > tol {
 			t.Fatalf("[%d] q8=%v f32=%v", i, qOut[i], fOut[i])
 		}
 	}

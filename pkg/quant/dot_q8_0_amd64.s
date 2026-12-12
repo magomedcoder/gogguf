@@ -27,6 +27,7 @@ noavx2:
 	RET
 
 // func dotBlockQ8_0AVX2Asm(d float32, q *byte, x *float32) float32
+// Unrolled dual-accumulator FMA (hides latency vs 4-iter loop).
 TEXT ·dotBlockQ8_0AVX2Asm(SB), NOSPLIT, $0-28
 	MOVSS   d+0(FP), X0
 	VBROADCASTSS X0, Y7
@@ -35,22 +36,45 @@ TEXT ·dotBlockQ8_0AVX2Asm(SB), NOSPLIT, $0-28
 	MOVQ    x+16(FP), DI
 
 	VXORPS  Y6, Y6, Y6
+	VXORPS  Y5, Y5, Y5
 
-	// 4x 8 elements each
-	MOVQ    $4, CX
-chunk:
+	// 0..7 -> Y6
 	VPMOVSXBD 0(SI), X1
 	VPMOVSXBD 4(SI), X2
 	VINSERTF128 $1, X2, Y1, Y1
 	VCVTDQ2PS Y1, Y1
 	VMULPS  Y1, Y7, Y1
-	VMOVUPS (DI), Y2
+	VMOVUPS 0(DI), Y2
 	VFMADD231PS Y1, Y2, Y6
 
-	ADDQ    $8, SI
-	ADDQ    $32, DI
-	SUBQ    $1, CX
-	JNZ     chunk
+	// 8..15 -> Y5
+	VPMOVSXBD 8(SI), X1
+	VPMOVSXBD 12(SI), X2
+	VINSERTF128 $1, X2, Y1, Y1
+	VCVTDQ2PS Y1, Y1
+	VMULPS  Y1, Y7, Y1
+	VMOVUPS 32(DI), Y2
+	VFMADD231PS Y1, Y2, Y5
+
+	// 16..23 -> Y6
+	VPMOVSXBD 16(SI), X1
+	VPMOVSXBD 20(SI), X2
+	VINSERTF128 $1, X2, Y1, Y1
+	VCVTDQ2PS Y1, Y1
+	VMULPS  Y1, Y7, Y1
+	VMOVUPS 64(DI), Y2
+	VFMADD231PS Y1, Y2, Y6
+
+	// 24..31 -> Y5
+	VPMOVSXBD 24(SI), X1
+	VPMOVSXBD 28(SI), X2
+	VINSERTF128 $1, X2, Y1, Y1
+	VCVTDQ2PS Y1, Y1
+	VMULPS  Y1, Y7, Y1
+	VMOVUPS 96(DI), Y2
+	VFMADD231PS Y1, Y2, Y5
+
+	VADDPS  Y5, Y6, Y6
 
 	// horizontal sum Y6 (8 floats)
 	VEXTRACTF128 $1, Y6, X1
@@ -60,5 +84,88 @@ chunk:
 	VSHUFPS      $0xB1, X6, X6, X1
 	VADDSS       X6, X1, X6
 	MOVSS        X6, ret+24(FP)
+	VZEROUPPER
+	RET
+
+// func cpuHasF16C() bool - CPUID.1:ECX bit 29
+TEXT ·cpuHasF16C(SB), NOSPLIT, $0-1
+	MOVQ $1, AX
+	MOVQ $0, CX
+	CPUID
+	TESTL $(1<<29), CX
+	JZ nof16c
+	MOVB $1, ret+0(FP)
+	RET
+nof16c:
+	MOVB $0, ret+0(FP)
+	RET
+
+// func dotRowQ8_0FloatAVX2Asm(raw *byte, x *float32, nBlocks int) float32
+// Multi-block float*Q8 with F16C scale + dual FMA accumulators (cuts Go↔asm).
+TEXT ·dotRowQ8_0FloatAVX2Asm(SB), NOSPLIT, $0-28
+	MOVQ raw+0(FP), SI
+	MOVQ x+8(FP), DI
+	MOVQ nBlocks+16(FP), R8
+	VXORPS Y14, Y14, Y14 // acc0
+	VXORPS Y15, Y15, Y15 // acc1
+	TESTQ R8, R8
+	JZ rowfdone
+
+blockf:
+	MOVW (SI), AX
+	MOVQ AX, X0
+	VCVTPH2PS X0, X0
+	VBROADCASTSS X0, Y7
+	ADDQ $2, SI
+
+	// 2 chunks * 16 elems into alternate accs (ILP)
+	// chunk 0 -> Y14
+	VPMOVSXBD 0(SI), X1
+	VPMOVSXBD 4(SI), X2
+	VINSERTF128 $1, X2, Y1, Y1
+	VCVTDQ2PS Y1, Y1
+	VMULPS Y1, Y7, Y1
+	VMOVUPS (DI), Y2
+	VFMADD231PS Y1, Y2, Y14
+
+	VPMOVSXBD 8(SI), X1
+	VPMOVSXBD 12(SI), X2
+	VINSERTF128 $1, X2, Y1, Y1
+	VCVTDQ2PS Y1, Y1
+	VMULPS Y1, Y7, Y1
+	VMOVUPS 32(DI), Y2
+	VFMADD231PS Y1, Y2, Y15
+
+	// chunk 1 -> Y14/Y15
+	VPMOVSXBD 16(SI), X1
+	VPMOVSXBD 20(SI), X2
+	VINSERTF128 $1, X2, Y1, Y1
+	VCVTDQ2PS Y1, Y1
+	VMULPS Y1, Y7, Y1
+	VMOVUPS 64(DI), Y2
+	VFMADD231PS Y1, Y2, Y14
+
+	VPMOVSXBD 24(SI), X1
+	VPMOVSXBD 28(SI), X2
+	VINSERTF128 $1, X2, Y1, Y1
+	VCVTDQ2PS Y1, Y1
+	VMULPS Y1, Y7, Y1
+	VMOVUPS 96(DI), Y2
+	VFMADD231PS Y1, Y2, Y15
+
+	ADDQ $32, SI
+	ADDQ $128, DI
+	SUBQ $1, R8
+	JNZ blockf
+
+	VADDPS Y14, Y15, Y14
+rowfdone:
+	VEXTRACTF128 $1, Y14, X1
+	VADDPS X14, X1, X14
+	VSHUFPS $0x4E, X14, X14, X1
+	VADDPS X14, X1, X14
+	VSHUFPS $0xB1, X14, X14, X1
+	VADDSS X14, X1, X14
+	MOVSS X14, ret+24(FP)
 	VZEROUPPER
 	RET

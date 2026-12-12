@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/magomedcoder/gogguf/pkg/compute"
+	"github.com/magomedcoder/gogguf/pkg/debug/profile"
 	"github.com/magomedcoder/gogguf/pkg/device"
 	"github.com/magomedcoder/gogguf/pkg/dtype"
 	"github.com/magomedcoder/gogguf/pkg/exec/dispatch"
@@ -24,6 +25,7 @@ type Model struct {
 	gpuMaxSeq    int
 	nBatch       int // chunk prefill size (1 = per token); decode always 1
 	debug        *DebugHooks
+	prof         *profile.Collector
 	scratch      scratch
 	layerNorms   []layerNorms
 	layerTensors []layerTensors
@@ -167,6 +169,14 @@ func (m *Model) Close() error {
 	return err
 }
 
+// SetProfiler enables wall-clock op timing (does not disable GPU residency).
+func (m *Model) SetProfiler(p *profile.Collector) {
+	m.prof = p
+	if p != nil {
+		p.EnsureLayers(m.cfg.NumLayers)
+	}
+}
+
 // SetDebugHooks enables callbacks for step-by-step forward pass debugging
 func (m *Model) SetDebugHooks(h *DebugHooks) {
 	m.debug = h
@@ -266,7 +276,10 @@ func (m *Model) forwardToken(tokenID, pos int, debug bool) error {
 		}
 	}
 	if !gathered {
-		if err := m.embedToken(tokenID); err != nil {
+		stop := m.prof.Time(profile.OpEmbed)
+		err := m.embedToken(tokenID)
+		stop()
+		if err != nil {
 			return err
 		}
 	}
@@ -290,7 +303,10 @@ func (m *Model) forwardToken(tokenID, pos int, debug bool) error {
 	}
 
 	for layer := 0; layer < m.cfg.NumLayers; layer++ {
-		if err := m.forwardBlock(layer, pos); err != nil {
+		stopL := m.prof.TimeLayer(layer)
+		err := m.forwardBlock(layer, pos)
+		stopL()
+		if err != nil {
 			return err
 		}
 
@@ -338,12 +354,14 @@ func (m *Model) forwardBlock(layer int, pos int) error {
 	// entire layer on device - attn_norm, QKV, attention, WO, FFN/MoE, and residuals.
 	// host x is not read or updated.
 	if m.decode.ResidDevice {
+		stop := m.prof.Time(profile.OpLayerGPU)
 		var err error
 		if lt.moe {
 			err = m.forwardBlockDeviceMoE(layer, pos, ln, lt)
 		} else {
 			err = m.forwardBlockDevice(layer, pos, ln)
 		}
+		stop()
 		if err == nil {
 			return nil
 		}
@@ -523,6 +541,8 @@ func (m *Model) moeExpertsGPU(lt layerTensors, idxs []int, weights []float32, h 
 }
 
 func (m *Model) matmulInto(name string, rows, cols int, vec, out []float32, layer int) error {
+	stop := m.prof.Time(profile.OpMatMul)
+	defer stop()
 	if m.dev != nil && device.LayerOnGPU(layer, m.ngl, m.cfg.NumLayers) {
 		return dispatch.MatMulGPUInto(m.dev, m.weights, name, rows, cols, vec, out)
 	}
@@ -551,6 +571,8 @@ func (m *Model) TakeGreedyArgmax() (idx int, ok bool) {
 }
 
 func (m *Model) logits() error {
+	stop := m.prof.Time(profile.OpLogits)
+	defer stop()
 	m.greedyArgmaxOK = false
 	// hidden on device - out_norm + lm_head on GPU too; only logits go to host
 	if m.decode.ResidDevice && m.decode.LogitsOnGPU {
@@ -602,12 +624,16 @@ func (m *Model) logitsFinish() error {
 func (m *Model) rmsNormInto(dst, x, weight []float32, layer int) error {
 	// RMSNorm on GPU is not worthwhile over PCIe (small buffer): CPU only.
 	_ = layer
+	stop := m.prof.Time(profile.OpNorm)
+	defer stop()
 	return compute.RMSNormInto(dst, x, weight, m.cfg.RMSNormEps)
 }
 
 func (m *Model) applyRoPEHeads(v []float32, nHeads, pos, layer int) {
 	// RoPE on GPU: HtoD/DtoH cost exceeds decode benefit; CPU is faster for the residency path.
 	_ = layer
+	stop := m.prof.Time(profile.OpRoPE)
+	defer stop()
 	compute.ApplyRoPEHeads(v, nHeads, m.cfg.HeadDim, pos, m.cfg.RopeFreqBase)
 }
 
@@ -622,6 +648,8 @@ func (m *Model) swigluInPlace(gate, up []float32, layer int) {
 }
 
 func (m *Model) attentionScoresInto(dst, q, k, v, scores []float32, seqLen, layer int) error {
+	stop := m.prof.Time(profile.OpAttn)
+	defer stop()
 	if m.dev != nil && device.LayerOnGPU(layer, m.ngl, m.cfg.NumLayers) {
 		// gpuKVStale: some tokens missed GPU KV-cache - attention uses CPU cache only
 		if !m.decode.GPUKVStale {

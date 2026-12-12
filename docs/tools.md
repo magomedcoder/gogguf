@@ -16,6 +16,27 @@ Shows Qwen3 config (`head_dim`, head count) and special token IDs in the vocabul
 go run ./cmd/tools vocab ./models/Qwen3-4B-Q8_0.gguf
 ```
 
+## `profile`
+
+Wall-clock breakdown of forward ops (matmul / attn / layer_gpu / sync / ...) for **prefill vs decode**, plus optional `pprof`. Use this when tok/s looks slow vs llama.cpp and you need to see *what* burns time. Wired for **qwen3** (does not disable GPU residency).
+
+```bash
+go build -o build/tools ./cmd/tools
+./build/tools profile -m models/Qwen3-4B-Q8_0.gguf -p "Hello, how are you?" -n 64
+./build/tools profile -m models/Qwen3-4B-Q8_0.gguf -p "Hello" -n 64 -ngl 999 --layers --json
+./build/tools profile -m models/Qwen3-4B-Q8_0.gguf -p "Hello" -n 32 --cpuprofile=cpu.pprof
+go tool pprof -http=:8080 cpu.pprof
+```
+
+| Flag                            | Description                     |
+|---------------------------------|---------------------------------|
+| `--layers`                      | top layers by wall ms           |
+| `--cpuprofile` / `--memprofile` | write Go pprof files            |
+| `--json`                        | machine-readable report + hints |
+| `-ngl` / `-b` / `--chat`        | same meaning as `bench`         |
+
+**Reading the output:** 100% CPU on all cores is expected - `ParallelForRows` saturates `GOMAXPROCS` during Q8_0 GEMV. If `matmul` (CPU) or `layer_gpu` (GPU residency) is ≥70%, the gap vs llama.cpp is kernel quality (SIMD/GEMM), not tokenizer/glue. Pair with `llama-bench` using the same GGUF / `-ngl` / `-b` / prompt length (table below).
+
 ## `bench`
 
 Measures inference speed: TTFT, prefill/decode tok/s. Use `--compare` for CPU vs GPU.
@@ -27,6 +48,8 @@ CGO_ENABLED=1 go build -tags cuda -o build/tools ./cmd/tools
 ./build/tools bench -m ./models/Qwen3-4B-Q8_0.gguf -p "Hello" -n 128 --chat
 ./build/tools bench -m model.gguf -p "Hello" -n 64 -ngl 28 --runs 3 --json
 ./build/tools bench -m ./models/Qwen3-4B-Q8_0.gguf --chat -p "Hello" -n 32 --compare -c 2048 --runs 2 --warmup 1
+./build/tools bench -m models/Qwen3-4B-Q8_0.gguf -p "Hello" -n 64 --profile
+./build/tools bench -m models/Qwen3-4B-Q8_0.gguf -p "Hello" -n 64 --cpuprofile=cpu.pprof
 ```
 
 | Flag                              | Default | Description                                                                         |
@@ -42,6 +65,8 @@ CGO_ENABLED=1 go build -tags cuda -o build/tools ./cmd/tools
 | `--warmup`                        | `1`     | warmup runs                                                                         |
 | `--json`                          | `false` | JSON output                                                                         |
 | `--compare`                       | `false` | CPU (`ngl=0`) vs GPU (`-ngl`)                                                       |
+| `--profile`                       | `false` | print op wall breakdown after bench (qwen3; not with `--compare`)                   |
+| `--cpuprofile`                    | -       | write pprof CPU profile during measured runs                                        |
 
 `--compare` prints prefill/decode tok/s. VRAM / device lines: [platforms.md](platforms.md).
 

@@ -36,7 +36,7 @@ func MatMulMatInto(matrix []float32, rows, cols int, x []float32, batch int, out
 	return nil
 }
 
-// MatMulMatQ8_0Into - same for a Q8_0 matrix.
+// MatMulMatQ8_0Into - Q8_0 prefill GEMM: one DotRow per (row, token) with multi-block AVX2.
 func MatMulMatQ8_0Into(raw []byte, rows, cols int, x []float32, batch int, out []float32) error {
 	if batch < 1 {
 		return fmt.Errorf("compute: batch=%d", batch)
@@ -61,23 +61,31 @@ func MatMulMatQ8_0Into(raw []byte, rows, cols int, x []float32, batch int, out [
 	}
 
 	cvec.ParallelForRows(rows, func(rowStart, rowEnd int) {
+		var w [quant.QK8_0]float32
 		for r := rowStart; r < rowEnd; r++ {
 			rowOff := r * blocksPerRow * quant.BlockQ8_0Size
 			for b := range batch {
 				out[b*rows+r] = 0
 			}
-
 			for blk := range blocksPerRow {
 				block := raw[rowOff+blk*quant.BlockQ8_0Size:]
 				vecOff := blk * quant.QK8_0
+				if batch == 1 {
+					out[r] += quant.DotBlockQ8_0Fast(block, x[vecOff:vecOff+quant.QK8_0])
+					continue
+				}
+				// Prefill: dequant weight block once, then SIMD-dot all tokens.
+				d := quant.FP16ToFP32(uint16(block[0]) | uint16(block[1])<<8)
+				qs := block[2:]
+				for i := range quant.QK8_0 {
+					w[i] = d * float32(int8(qs[i]))
+				}
 				for b := range batch {
-					xb := x[b*cols+vecOff : b*cols+vecOff+quant.QK8_0]
-					out[b*rows+r] += quant.DotBlockQ8_0Fast(block, xb)
+					out[b*rows+r] += cvec.Dot(w[:], x[b*cols+vecOff:b*cols+vecOff+quant.QK8_0])
 				}
 			}
 		}
 	})
-
 	return nil
 }
 

@@ -9,6 +9,7 @@ const usage = `GoGGUF tools - debugging and benchmark utilities
 
 Usage:
   tools bench -m file.gguf -p "..."          benchmark prefill/decode/TTFT
+  tools profile -m file.gguf -p "..."        op wall breakdown (+ optional pprof)
   tools debugtok file.gguf "prompt"          encode + top logits after prefill
   tools vocab file.gguf                      config and special tokens
   tools greedy -m file.gguf --chat "..."     greedy decode (JSON token IDs)
@@ -31,6 +32,8 @@ func main() {
 	switch os.Args[1] {
 	case "bench":
 		err = runBench(os.Args[2:])
+	case "profile":
+		err = runProfile(os.Args[2:])
 	case "debugtok":
 		err = runDebugTok(os.Args[2:])
 	case "vocab":

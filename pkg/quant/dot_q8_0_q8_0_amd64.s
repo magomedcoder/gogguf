@@ -1,0 +1,238 @@
+//go:build amd64
+
+#include "textflag.h"
+
+// func cpuHasAVXVNNI() bool - CPUID.7.1:EAX bit 4
+TEXT ·cpuHasAVXVNNI(SB), NOSPLIT, $0-1
+	MOVQ $7, AX
+	MOVQ $1, CX
+	CPUID
+	TESTL $(1<<4), AX
+	JZ novnni
+	MOVB $1, ret+0(FP)
+	RET
+novnni:
+	MOVB $0, ret+0(FP)
+	RET
+
+// func dotQ8IntAVX2Asm(qw, qx *byte) int32
+// sum_{i=0..31} int8(qw[i])*int8(qx[i]) via VPMOVSXBW + VPMADDWD
+TEXT ·dotQ8IntAVX2Asm(SB), NOSPLIT, $0-24
+	MOVQ qw+0(FP), SI
+	MOVQ qx+8(FP), DI
+	VXORPS Y0, Y0, Y0
+
+	// first 16
+	VPMOVSXBW (SI), Y1
+	VPMOVSXBW (DI), Y2
+	VPMADDWD Y1, Y2, Y1
+	VPADDD Y1, Y0, Y0
+
+	// second 16
+	VPMOVSXBW 16(SI), Y1
+	VPMOVSXBW 16(DI), Y2
+	VPMADDWD Y1, Y2, Y1
+	VPADDD Y1, Y0, Y0
+
+	// horizontal sum 8*int32 -> scalar
+	VEXTRACTI128 $1, Y0, X1
+	VPADDD X0, X1, X0
+	VPSHUFD $0x4E, X0, X1
+	VPADDD X0, X1, X0
+	VPSHUFD $0xB1, X0, X1
+	VPADDD X0, X1, X0
+	MOVL X0, AX
+	MOVL AX, ret+16(FP)
+	VZEROUPPER
+	RET
+
+// func dotQ8IntVNNIAsm(qw, qx *byte) int32
+// VPDPBUSD with qw XOR 0x80; then sum -= 128*sum(qx)
+TEXT ·dotQ8IntVNNIAsm(SB), NOSPLIT, $0-24
+	MOVQ qw+0(FP), SI
+	MOVQ qx+8(FP), DI
+
+	// Y15 = 0x80808080...
+	MOVL $0x80808080, AX
+	MOVL AX, X15
+	VPBROADCASTD X15, Y15
+
+	VXORPS Y0, Y0, Y0
+	VXORPS Y3, Y3, Y3 // sum qx as int32 lanes
+
+	// load 32 qw, xor 0x80; load 32 qx
+	VMOVDQU (SI), Y1
+	VPXOR Y1, Y15, Y1
+	VMOVDQU (DI), Y2
+
+	// VPDPBUSD ymm0, ymm1, ymm2 - BYTE form (AVX-VNNI)
+	// C4 E2 75 50 C2 = VPDPBUSD ymm0, ymm1, ymm2
+	BYTE $0xC4; BYTE $0xE2; BYTE $0x75; BYTE $0x50; BYTE $0xC2
+
+	// sum(qx): sign-extend bytes to dwords in groups via madd
+	VPMOVSXBW (DI), Y4
+	VPMOVSXBW 16(DI), Y5
+	// horizontal: use VPMADDWD with ones
+	MOVL $0x00010001, AX
+	MOVL AX, X6
+	VPBROADCASTD X6, Y6
+	VPMADDWD Y4, Y6, Y4
+	VPMADDWD Y5, Y6, Y5
+	VPADDD Y4, Y3, Y3
+	VPADDD Y5, Y3, Y3
+
+	// hsum VPDPBUSD result
+	VEXTRACTI128 $1, Y0, X1
+	VPADDD X0, X1, X0
+	VPSHUFD $0x4E, X0, X1
+	VPADDD X0, X1, X0
+	VPSHUFD $0xB1, X0, X1
+	VPADDD X0, X1, X0
+	MOVL X0, AX
+
+	// hsum qx
+	VEXTRACTI128 $1, Y3, X1
+	VPADDD X3, X1, X3
+	VPSHUFD $0x4E, X3, X1
+	VPADDD X3, X1, X3
+	VPSHUFD $0xB1, X3, X1
+	VPADDD X3, X1, X3
+	MOVL X3, BX
+
+	// AX - 128*BX
+	SHLL $7, BX
+	SUBL BX, AX
+	MOVL AX, ret+16(FP)
+	VZEROUPPER
+	RET
+
+// func dotRowQ8_0Q8_0AVX2Asm(w, x *byte, nBlocks int) float32
+TEXT ·dotRowQ8_0Q8_0AVX2Asm(SB), NOSPLIT, $0-28
+	MOVQ w+0(FP), SI
+	MOVQ x+8(FP), DI
+	MOVQ nBlocks+16(FP), R8
+	VXORPS X15, X15, X15 // float accum
+	TESTQ R8, R8
+	JZ rowdone
+
+blockavx:
+	// dw, dx as fp32 via LUT-less: call FP16 loads then mul later in float
+	MOVW (SI), AX
+	MOVW (DI), BX
+	// scales via runtime helper is heavy; convert with F16C if available else leave to Go path.
+	// Use F16C VCVTPH2PS (present on this CPU with AVX2+F16C typically).
+	MOVQ AX, X0
+	VCVTPH2PS X0, X0
+	MOVQ BX, X1
+	VCVTPH2PS X1, X1
+	VMULSS X0, X1, X2 // dw*dx in X2
+
+	ADDQ $2, SI
+	ADDQ $2, DI
+
+	// int dot 32
+	VXORPS Y0, Y0, Y0
+	VPMOVSXBW (SI), Y1
+	VPMOVSXBW (DI), Y3
+	VPMADDWD Y1, Y3, Y1
+	VPADDD Y1, Y0, Y0
+	VPMOVSXBW 16(SI), Y1
+	VPMOVSXBW 16(DI), Y3
+	VPMADDWD Y1, Y3, Y1
+	VPADDD Y1, Y0, Y0
+
+	VEXTRACTI128 $1, Y0, X1
+	VPADDD X0, X1, X0
+	VPSHUFD $0x4E, X0, X1
+	VPADDD X0, X1, X0
+	VPSHUFD $0xB1, X0, X1
+	VPADDD X0, X1, X0
+	MOVL X0, AX
+	CVTSL2SS AX, X3
+	VMULSS X2, X3, X3
+	VADDSS X3, X15, X15
+
+	ADDQ $32, SI
+	ADDQ $32, DI
+	SUBQ $1, R8
+	JNZ blockavx
+
+rowdone:
+	MOVSS X15, ret+24(FP)
+	VZEROUPPER
+	RET
+
+// func dotRowQ8_0Q8_0VNNIAsm(w, x *byte, nBlocks int) float32
+TEXT ·dotRowQ8_0Q8_0VNNIAsm(SB), NOSPLIT, $0-28
+	MOVQ w+0(FP), SI
+	MOVQ x+8(FP), DI
+	MOVQ nBlocks+16(FP), R8
+	VXORPS X15, X15, X15
+	TESTQ R8, R8
+	JZ rowdonev
+
+	MOVL $0x80808080, AX
+	MOVL AX, X14
+	VPBROADCASTD X14, Y14
+	MOVL $0x00010001, AX
+	MOVL AX, X13
+	VPBROADCASTD X13, Y13
+
+blockvnni:
+	MOVW (SI), AX
+	MOVW (DI), BX
+	MOVQ AX, X0
+	VCVTPH2PS X0, X0
+	MOVQ BX, X1
+	VCVTPH2PS X1, X1
+	VMULSS X0, X1, X2
+
+	ADDQ $2, SI
+	ADDQ $2, DI
+
+	VXORPS Y0, Y0, Y0
+	VMOVDQU (SI), Y1
+	VPXOR Y1, Y14, Y1
+	VMOVDQU (DI), Y3
+	// VPDPBUSD ymm0, ymm1, ymm3
+	BYTE $0xC4; BYTE $0xE2; BYTE $0x75; BYTE $0x50; BYTE $0xC3
+
+	VXORPS Y4, Y4, Y4
+	VPMOVSXBW (DI), Y5
+	VPMOVSXBW 16(DI), Y6
+	VPMADDWD Y5, Y13, Y5
+	VPMADDWD Y6, Y13, Y6
+	VPADDD Y5, Y4, Y4
+	VPADDD Y6, Y4, Y4
+
+	VEXTRACTI128 $1, Y0, X1
+	VPADDD X0, X1, X0
+	VPSHUFD $0x4E, X0, X1
+	VPADDD X0, X1, X0
+	VPSHUFD $0xB1, X0, X1
+	VPADDD X0, X1, X0
+	MOVL X0, AX
+
+	VEXTRACTI128 $1, Y4, X1
+	VPADDD X4, X1, X4
+	VPSHUFD $0x4E, X4, X1
+	VPADDD X4, X1, X4
+	VPSHUFD $0xB1, X4, X1
+	VPADDD X4, X1, X4
+	MOVL X4, BX
+	SHLL $7, BX
+	SUBL BX, AX
+
+	CVTSL2SS AX, X3
+	VMULSS X2, X3, X3
+	VADDSS X3, X15, X15
+
+	ADDQ $32, SI
+	ADDQ $32, DI
+	SUBQ $1, R8
+	JNZ blockvnni
+
+rowdonev:
+	MOVSS X15, ret+24(FP)
+	VZEROUPPER
+	RET

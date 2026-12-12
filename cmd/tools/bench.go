@@ -5,11 +5,14 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime/pprof"
 	"time"
 
 	"github.com/magomedcoder/gogguf"
 	chattmpl "github.com/magomedcoder/gogguf/pkg/chat"
+	"github.com/magomedcoder/gogguf/pkg/debug/profile"
 	"github.com/magomedcoder/gogguf/pkg/format"
+	"github.com/magomedcoder/gogguf/pkg/model"
 )
 
 const benchUsage = `bench - measure inference speed (prefill, decode, TTFT)
@@ -18,6 +21,8 @@ Usage:
   tools bench -m model.gguf -p "prompt" [-n 128] [-ngl 0] [--runs 3] [--warmup 1]
   tools bench -m model.gguf -p "prompt" -ngl 28 --compare        # CPU vs GPU
   tools bench -m model.gguf -p "prompt" -ngl 28 -dev 1 -json     # GPU 1 + VRAM in JSON
+  tools bench -m model.gguf -p "prompt" -n 64 --profile          # + op wall breakdown
+  tools bench -m model.gguf -p "prompt" -n 64 --cpuprofile=cpu.pprof
 
 `
 
@@ -52,6 +57,8 @@ func runBench(args []string) error {
 	warmup := fs.Int("warmup", 1, "number of warmup runs (no output)")
 	jsonOut := fs.Bool("json", false, "JSON output")
 	compare := fs.Bool("compare", false, "compare CPU (ngl=0) and GPU (-ngl)")
+	doProfile := fs.Bool("profile", false, "print op wall breakdown after bench (qwen3)")
+	cpuProfile := fs.String("cpuprofile", "", "write pprof CPU profile during measured runs")
 
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, benchUsage)
@@ -75,10 +82,14 @@ func runBench(args []string) error {
 	gpuOpts := benchGPUOptions{devices: devices, tensorSplit: tsplit}
 
 	if *compare {
+		if *doProfile || *cpuProfile != "" {
+			return fmt.Errorf("bench: --profile/--cpuprofile not supported with --compare; run without --compare")
+		}
+
 		return runBenchCompare(*modelPath, *prompt, *maxTokens, *ngl, *ctxLen, *chat, *thinking, *runs, *warmup, *jsonOut, gpuOpts)
 	}
 
-	return runBenchSingle(*modelPath, *prompt, *maxTokens, *ngl, *nBatch, *ctxLen, *chat, *thinking, *runs, *warmup, *jsonOut, gpuOpts)
+	return runBenchSingle(*modelPath, *prompt, *maxTokens, *ngl, *nBatch, *ctxLen, *chat, *thinking, *runs, *warmup, *jsonOut, gpuOpts, *doProfile, *cpuProfile)
 }
 
 // benchGPUOptions selects devices for offload (-dev / -tensor-split).
@@ -107,7 +118,7 @@ func readVRAM(engine *gogguf.Engine) vramMB {
 	}
 }
 
-func runBenchSingle(modelPath, prompt string, maxTokens, ngl, nBatch, ctxLen int, chat, thinking bool, runs, warmup int, jsonOut bool, gpuOpts benchGPUOptions) error {
+func runBenchSingle(modelPath, prompt string, maxTokens, ngl, nBatch, ctxLen int, chat, thinking bool, runs, warmup int, jsonOut bool, gpuOpts benchGPUOptions, doProfile bool, cpuProfilePath string) error {
 	loadStart := time.Now()
 	engine, err := gogguf.LoadMapped(modelPath, gogguf.LoadOptions{
 		NGL:         ngl,
@@ -127,9 +138,68 @@ func runBenchSingle(modelPath, prompt string, maxTokens, ngl, nBatch, ctxLen int
 		return err
 	}
 
+	var prof *profile.Collector
+	if doProfile {
+		if setter, ok := engine.Model.(model.ProfilerSetter); ok {
+			prof = profile.New()
+			setter.SetProfiler(prof)
+		} else {
+			return fmt.Errorf("bench --profile: architecture %q does not support SetProfiler", engine.Architecture())
+		}
+	}
+
 	ctx, err := engine.NewContext()
 	if err != nil {
 		return err
+	}
+
+	if cpuProfilePath != "" {
+		f, err := os.Create(cpuProfilePath)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+
+		if err := pprof.StartCPUProfile(f); err != nil {
+			return err
+		}
+
+		defer pprof.StopCPUProfile()
+	}
+
+	if prof != nil {
+		// warmup without accounting, then enable for measured runs
+		for range warmup {
+			if _, err := runBenchOnce(ctx, promptText, maxTokens); err != nil {
+				return err
+			}
+		}
+		prof.Reset()
+		prof.Enable(true)
+		avg, err := measureBench(ctx, promptText, maxTokens, runs, 0)
+		prof.Enable(false)
+		if err != nil {
+			return err
+		}
+
+		vram := readVRAM(engine)
+		if err := emitBenchResult(modelPath, ngl, nBatch, ctxLen, loadMS, runs, warmup, jsonOut, avg, engine, vram, prof); err != nil {
+			return err
+		}
+
+		if !jsonOut {
+			rep := prof.Snapshot(profile.Meta{
+				NGL:    ngl,
+				NBatch: nBatch,
+			})
+			_ = rep.WriteText(os.Stdout)
+			if hints := rep.FormatHints(); hints != "" {
+				fmt.Fprintln(os.Stdout, "\nHints")
+				fmt.Fprint(os.Stdout, hints)
+			}
+		}
+
+		return nil
 	}
 
 	avg, err := measureBench(ctx, promptText, maxTokens, runs, warmup)
@@ -138,7 +208,10 @@ func runBenchSingle(modelPath, prompt string, maxTokens, ngl, nBatch, ctxLen int
 	}
 
 	vram := readVRAM(engine)
+	return emitBenchResult(modelPath, ngl, nBatch, ctxLen, loadMS, runs, warmup, jsonOut, avg, engine, vram, nil)
+}
 
+func emitBenchResult(modelPath string, ngl, nBatch, ctxLen int, loadMS float64, runs, warmup int, jsonOut bool, avg benchResult, engine *gogguf.Engine, vram vramMB, prof *profile.Collector) error {
 	if jsonOut {
 		out := map[string]any{
 			"model":         modelPath,
@@ -163,6 +236,12 @@ func runBenchSingle(modelPath, prompt string, maxTokens, ngl, nBatch, ctxLen int
 			out["gpu"] = engine.GPUDescription()
 			out["vram_used_mb"] = round2(vram.used)
 			out["vram_total_mb"] = round2(vram.total)
+		}
+
+		if prof != nil {
+			rep := prof.Snapshot(profile.Meta{NGL: ngl, NBatch: nBatch})
+			out["profile"] = rep
+			out["hints"] = rep.FormatHints()
 		}
 
 		return writeBenchJSON(out)

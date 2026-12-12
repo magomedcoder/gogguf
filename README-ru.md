@@ -61,7 +61,7 @@ yarn dev # http://localhost:5173 - проксирует /api на :8000
 * [HTTP API сервера](docs/ru/api.md)
 * [Простой web UI](docs/ru/web-ui.md)
 * [Inference из Go-кода](docs/ru/library.md)
-* [`debugtok`, `vocab`, `bench`](docs/ru/tools.md)
+* [`debugtok`, `vocab`, `bench`, `profile`](docs/ru/tools.md)
 * [Формат GGUF](docs/ru/GGUF-FORMAT.md)
 * [Поддерживаемые и планируемые модели](docs/ru/models.md)
 * [Тестирование](docs/ru/testing.md)

@@ -61,7 +61,7 @@ API details: [docs/api.md](docs/api.md). UI details: [docs/web-ui.md](docs/web-u
 - [HTTP server API](docs/api.md)
 - [Simple web UI](docs/web-ui.md)
 - [Inference from Go](docs/library.md)
-- [`debugtok`, `vocab`, `bench`](docs/tools.md)
+- [`debugtok`, `vocab`, `bench`, `profile`](docs/tools.md)
 - [GGUF format spec](docs/GGUF-FORMAT.md)
 - [Supported and planned models](docs/models.md)
 - [Testing](docs/testing.md)
