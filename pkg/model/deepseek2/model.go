@@ -651,6 +651,26 @@ func (m *Model) mlaAttnLegacy(layer, pos int, lt layerTensors) error {
 	return m.matmulInto(lt.attnOut, cfg.EmbeddingDim, cfg.NumHeads*cfg.VHeadDim, m.scratch.attn, m.scratch.tmp, layer)
 }
 
+func (m *Model) routeExperts(lt layerTensors, nExp int) (idxs []int, weights []float32, err error) {
+	var bias []float32
+	if lt.expProbsB != "" {
+		bias, err = m.weights.Floats(lt.expProbsB)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	idxs, weights = moe.Route(m.scratch.router[:nExp], moe.RouteParams{
+		K:           m.cfg.ExpertUsedCount,
+		NormWeights: m.cfg.ExpertWeightsNorm,
+		WScale:      m.cfg.ExpertWeightScale,
+		Gating:      m.cfg.ExpertGating,
+		Bias:        bias,
+		NGroups:     m.cfg.ExpertGroups,
+		GroupsUsed:  m.cfg.ExpertGroupsUsed,
+	})
+	return idxs, weights, nil
+}
+
 func (m *Model) ffnMoE(lt layerTensors, layer int) error {
 	embd := m.cfg.EmbeddingDim
 	nExp := m.cfg.ExpertCount
@@ -660,15 +680,10 @@ func (m *Model) ffnMoE(lt layerTensors, layer int) error {
 		return err
 	}
 
-	if lt.expProbsB != "" {
-		bias, err := m.weights.Floats(lt.expProbsB)
-		if err != nil {
-			return err
-		}
-		compute.AddBiasInPlace(m.scratch.router[:nExp], bias)
+	idxs, weights, err := m.routeExperts(lt, nExp)
+	if err != nil {
+		return err
 	}
-
-	idxs, weights := moe.TopKSoftmax(m.scratch.router[:nExp], m.cfg.ExpertUsedCount, m.cfg.ExpertWeightsNorm, m.cfg.ExpertWeightScale)
 	clear(m.scratch.moeAcc)
 
 	// selected experts run on GPU via tensor slice, without dequantizing full expert matrix on host

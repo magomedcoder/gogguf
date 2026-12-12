@@ -8,25 +8,25 @@ GoGGUF читает любой GGUF v2/v3 (`gogguf info`, `gogguf inspect`, mmap
 | Архитектура        | `general.architecture` | Статус         | Примечания                                                                           |
 |--------------------|------------------------|----------------|--------------------------------------------------------------------------------------|
 | **Qwen3**          | `qwen3`                | поддерживается | Основной эталон; full residency; `-b` batch prefill                                  |
-| **Qwen3-MoE**      | `qwen3moe`             | частично       | QK-norm + MoE; 30B-A3B, 235B-A22B; `-b>1` serial resid MoE                           |
+| **Qwen3-MoE**      | `qwen3moe`             | поддерживается | QK-norm + MoE; serial resid experts внутри `-b`; CUDA `ExpertFFNAccumulate`          |
 | **Qwen4**          | `qwen4exp`             | поддерживается | GDN+QSA+HC+MoE+PLE text; `-ngl` partial GPU matmul/MoE; mmproj ViT; MTP через `-mtp` |
 | **Llama**          | `llama`                | поддерживается | Forward + chat; golden Llama-3.2-1B; CUDA RoPE NORM                                  |
-| **Gemma / Gemma2** | `gemma` / `gemma2`     | частично       | GeGLU AttnFFN residency; softcap/post-norm; SWA window                               |
-| **DeepSeek**       | `deepseek`             | частично       | Dense lead + MoE; не `deepseek2` (MLA)                                               |
-| **DeepSeek2**      | `deepseek2`            | частично       | Absorbed MLA + GPU YaRN; legacy `attn_kv_b` MHA; MoE resid                           |
+| **Gemma / Gemma2** | `gemma` / `gemma2`     | поддерживается | GeGLU residency; softcap/post-norm; SWA; RMSNorm `1+weight` (llama.cpp)              |
+| **DeepSeek**       | `deepseek`             | поддерживается | Dense lead + MoE; shared experts; CUDA resid                                         |
+| **DeepSeek2**      | `deepseek2`            | поддерживается | MLA + sigmoid/group MoE + YaRN factors; skip `nextn_predict_layers`; GPU MLA/MoE     |
 
 Удалённые arch (`qwen2` / `qwen2moe`, `llava`, `bert` / `nomic-bert` / `jina-bert-v2`, `mistral`, `phi2` / `phi3`) -> `architecture "..." is no longer supported`. Mistral/Mixtral с меткой `llama` отклоняются по метаданным.
 
 ### Arch * GPU (CUDA `-tags cuda`, `-ngl`)
 
-| Arch                 | Dense residency     | `n_batch`        | Примечания                                         |
-|----------------------|---------------------|------------------|----------------------------------------------------|
-| Qwen3 dense          | full                | да (default 32)  | fused QKV/AttnFFN/logits                           |
-| Llama                | QKV/AttnFFN         | да               | единый `CanEnableResidency`                        |
-| Gemma 1 / Gemma2     | full GeGLU          | да               | softcap+post-norm; SWA reclaim A4                  |
-| MoE (Qwen3/DeepSeek) | ExpertFFNAccumulate | да (serial tok)  | PrefillBatchSize>1; experts не GEMM-batched        |
-| DeepSeek2            | MLA + MoE resid     | да (serial tok)  | без per-layer syncHidden; legacy attn_kv_b         |
-| Qwen4 (`qwen4exp`)   | partial matmul/MoE  | serial tok/chunk | GDN/QSA/HC/PLE на host; PLE mmap; `-ngl` MatMulGPU |
+| Arch                 | Dense residency     | `n_batch`        | Примечания                                                                        |
+|----------------------|---------------------|------------------|-----------------------------------------------------------------------------------|
+| Qwen3 dense          | full                | да (default 32)  | fused QKV/AttnFFN/logits                                                          |
+| Llama                | QKV/AttnFFN         | да               | единый `CanEnableResidency`                                                       |
+| Gemma 1 / Gemma2     | full GeGLU          | да               | softcap+post-norm; SWA reclaim A4                                                 |
+| MoE (Qwen3/DeepSeek) | ExpertFFNAccumulate | да (serial tok)  | PrefillBatchSize>1; experts не GEMM-batched                                       |
+| DeepSeek2            | MLA + MoE resid     | да (serial tok)  | без per-layer syncHidden; legacy attn_kv_b                                        |
+| Qwen4 (`qwen4exp`)   | partial matmul/MoE  | serial tok/chunk | GDN/QSA/HC/PLE на host; PLE mmap; `-ngl` MatMulGPU (fused GDN/QSA CUDA - planned) |
 
 
 
@@ -65,7 +65,7 @@ GoGGUF читает любой GGUF v2/v3 (`gogguf info`, `gogguf inspect`, mmap
 - Интерфейсы: `model.VisionCapable` / `VisualPrefill`; mmproj в [`pkg/model/mmproj`](../../pkg/model/mmproj)
 - **qwen4exp** + `-mmproj`: encode -> `ForwardEmbeddings` -> text decode
 - Serve: multimodal при `Engine.HasVision()`; только `data:` base64 `image_url`
-- Follow-up: GPU ViT encoder; глубже mmproj parity vs llama.cpp
+- Follow-up: GPU ViT encoder; numeric parity vs llama.cpp на реальных mmproj CKPT
 
 ### Embeddings
 
@@ -107,7 +107,7 @@ ID типов GGUF зарегистрированы для `Load` / `inspect` / 
 
 | Область                                         | Статус      |
 |-------------------------------------------------|-------------|
-| Full DoD на Qwen3/4, Llama, Gemma, DeepSeek     | планируется |
+| llama.cpp golden (MoE / Gemma / DS)             | планируется |
 | GPU ViT encoder; mmproj parity на реальных CKPT | планируется |
 | Metal kernels; fused GDN/QSA CUDA               | планируется |
 | Batched MoE / полный residency всех arch        | планируется |

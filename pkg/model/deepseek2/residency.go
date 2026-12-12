@@ -3,10 +3,8 @@ package deepseek2
 import (
 	"fmt"
 
-	"github.com/magomedcoder/gogguf/pkg/compute"
 	"github.com/magomedcoder/gogguf/pkg/device"
 	"github.com/magomedcoder/gogguf/pkg/exec/gpuresid"
-	"github.com/magomedcoder/gogguf/pkg/exec/moe"
 )
 
 // initFused sets up GPU layer paths. MLA attention uses the dedicated device MLA cache.
@@ -125,15 +123,10 @@ func (m *Model) forwardBlockDeviceMoE(layer int, ln layerNorms, lt layerTensors)
 		return err
 	}
 
-	if lt.expProbsB != "" {
-		bias, err := m.weights.Floats(lt.expProbsB)
-		if err != nil {
-			return err
-		}
-		compute.AddBiasInPlace(m.scratch.router[:nExp], bias)
+	idxs, weights, err := m.routeExperts(lt, nExp)
+	if err != nil {
+		return err
 	}
-
-	idxs, weights := moe.TopKSoftmax(m.scratch.router[:nExp], m.cfg.ExpertUsedCount, m.cfg.ExpertWeightsNorm, m.cfg.ExpertWeightScale)
 	for i, ei := range idxs {
 		if err := m.fused.ExpertFFNAccumulate(lt.gateExps, lt.upExps, lt.downExps, ei, weights[i], embd, ffn); err != nil {
 			return err

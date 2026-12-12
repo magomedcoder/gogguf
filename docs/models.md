@@ -8,25 +8,25 @@ generation) is implemented only for specific architectures - selected by `genera
 | Architecture       | `general.architecture` | Status    | Notes                                                                              |
 |--------------------|------------------------|-----------|------------------------------------------------------------------------------------|
 | **Qwen3**          | `qwen3`                | supported | Primary reference; full residency; `-b` batch prefill                              |
-| **Qwen3-MoE**      | `qwen3moe`             | partial   | QK-norm + MoE; 30B-A3B, 235B-A22B; `-b>1` serial resid MoE                         |
+| **Qwen3-MoE**      | `qwen3moe`             | supported | QK-norm + MoE; serial resid experts inside `-b`; CUDA `ExpertFFNAccumulate`        |
 | **Qwen4**          | `qwen4exp`             | supported | GDN+QSA+HC+MoE+PLE text; `-ngl` partial GPU matmul/MoE; mmproj ViT; MTP via `-mtp` |
 | **Llama**          | `llama`                | supported | Forward + chat; golden Llama-3.2-1B; CUDA RoPE NORM                                |
-| **Gemma / Gemma2** | `gemma` / `gemma2`     | partial   | GeGLU AttnFFN residency; softcap/post-norm; SWA window                             |
-| **DeepSeek**       | `deepseek`             | partial   | Dense lead + MoE; not `deepseek2` (MLA)                                            |
-| **DeepSeek2**      | `deepseek2`            | partial   | Absorbed MLA + GPU YaRN; legacy `attn_kv_b` MHA; MoE resid                         |
+| **Gemma / Gemma2** | `gemma` / `gemma2`     | supported | GeGLU residency; softcap/post-norm; SWA; RMSNorm `1+weight` (llama.cpp)            |
+| **DeepSeek**       | `deepseek`             | supported | Dense lead + MoE; shared experts; CUDA resid                                       |
+| **DeepSeek2**      | `deepseek2`            | supported | MLA + sigmoid/group MoE + YaRN factors; skip `nextn_predict_layers`; GPU MLA/MoE   |
 
 Removed arches (`qwen2` / `qwen2moe`, `llava`, `bert` / `nomic-bert` / `jina-bert-v2`, `mistral`, `phi2` / `phi3`) return `architecture "..." is no longer supported`. Mistral/Mixtral tagged as `llama` are rejected via metadata.
 
 ### Arch * GPU coverage (CUDA `-tags cuda`, `-ngl`)
 
-| Arch                 | Dense residency     | `n_batch`        | Notes                                           |
-|----------------------|---------------------|------------------|-------------------------------------------------|
-| Qwen3 dense          | full                | yes (default 32) | fused QKV/AttnFFN/logits                        |
-| Llama                | QKV/AttnFFN         | yes              | unified `CanEnableResidency`                    |
-| Gemma 1 / Gemma2     | full GeGLU          | yes              | softcap+post-norm; SWA reclaim A4               |
-| MoE (Qwen3/DeepSeek) | ExpertFFNAccumulate | yes (serial tok) | PrefillBatchSize>1; experts not GEMM-batched    |
-| DeepSeek2            | MLA + MoE resid     | yes (serial tok) | no per-layer syncHidden; legacy attn_kv_b       |
-| Qwen4 (`qwen4exp`)   | partial matmul/MoE  | serial tok/chunk | GDN/QSA/HC/PLE host; PLE mmap; `-ngl` MatMulGPU |
+| Arch                 | Dense residency     | `n_batch`        | Notes                                                                          |
+|----------------------|---------------------|------------------|--------------------------------------------------------------------------------|
+| Qwen3 dense          | full                | yes (default 32) | fused QKV/AttnFFN/logits                                                       |
+| Llama                | QKV/AttnFFN         | yes              | unified `CanEnableResidency`                                                   |
+| Gemma 1 / Gemma2     | full GeGLU          | yes              | softcap+post-norm; SWA reclaim A4                                              |
+| MoE (Qwen3/DeepSeek) | ExpertFFNAccumulate | yes (serial tok) | PrefillBatchSize>1; experts not GEMM-batched                                   |
+| DeepSeek2            | MLA + MoE resid     | yes (serial tok) | no per-layer syncHidden; legacy attn_kv_b                                      |
+| Qwen4 (`qwen4exp`)   | partial matmul/MoE  | serial tok/chunk | GDN/QSA/HC/PLE host; PLE mmap; `-ngl` MatMulGPU (fused GDN/QSA CUDA - planned) |
 
 
 
@@ -65,7 +65,7 @@ quantization (see below). Golden fixtures in CI cover **1.7B-Q8_0**; docs/exampl
 - Interfaces: `model.VisionCapable` / `VisualPrefill`; mmproj in [`pkg/model/mmproj`](../pkg/model/mmproj)
 - **qwen4exp** + `-mmproj`: encode -> `ForwardEmbeddings` -> text decode
 - Serve: multimodal when `Engine.HasVision()`; `data:` base64 `image_url` only
-- Follow-up: GPU ViT encoder; deeper mmproj parity vs llama.cpp
+- Follow-up: GPU ViT encoder; numeric parity vs llama.cpp on real mmproj CKPT
 
 ### Embeddings
 
@@ -105,12 +105,12 @@ If `general.architecture` is not supported, inference `Load` returns an error li
 
 ## Planned
 
-| Area                                        | Status  |
-|---------------------------------------------|---------|
-| Full DoD on Qwen3/4, Llama, Gemma, DeepSeek | planned |
-| GPU ViT encoder; mmproj parity on real CKPT | planned |
-| Metal kernels; fused GDN/QSA CUDA           | planned |
-| Batched MoE / full residency for all arches | planned |
+| Area                                         | Status  |
+|----------------------------------------------|---------|
+| llama.cpp golden fixtures (MoE / Gemma / DS) | planned |
+| GPU ViT encoder; mmproj parity on real CKPT  | planned |
+| Metal kernels; fused GDN/QSA CUDA            | planned |
+| Batched MoE / full residency for all arches  | planned |
 
 ### Cross-cutting (not tied to one model)
 
