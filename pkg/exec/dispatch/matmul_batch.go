@@ -35,19 +35,26 @@ func MatMulMatRawInto(store *weights.Store, name string, rows, cols int, x []flo
 		return compute.MatMulMatQ8_0Into(raw, rows, cols, x, batch, out)
 	case dtype.Q8_1:
 		return compute.MatMulMatQ8_1Into(raw, rows, cols, x, batch, out)
-	case dtype.Q4_0,
-		dtype.Q4_1,
-		dtype.Q5_0,
-		dtype.Q5_1,
-		dtype.Q4_K,
-		dtype.Q5_K,
-		dtype.Q6_K,
-		dtype.Q2_K,
-		dtype.Q3_K,
-		dtype.Q8_K:
-		return compute.MatMulMatViaVecInto(batch, rows, cols, x, out, func(vec, dst []float32) error {
-			return MatMulTypedInto(info.Type, raw, rows, cols, vec, dst, store, name)
-		})
+	case dtype.Q4_0:
+		return compute.MatMulMatQ4_0Into(raw, rows, cols, x, batch, out)
+	case dtype.Q4_1:
+		return compute.MatMulMatQ4_1Into(raw, rows, cols, x, batch, out)
+	case dtype.Q5_0:
+		return compute.MatMulMatQ5_0Into(raw, rows, cols, x, batch, out)
+	case dtype.Q5_1:
+		return compute.MatMulMatQ5_1Into(raw, rows, cols, x, batch, out)
+	case dtype.Q2_K:
+		return compute.MatMulMatQ2_KInto(raw, rows, cols, x, batch, out)
+	case dtype.Q3_K:
+		return compute.MatMulMatQ3_KInto(raw, rows, cols, x, batch, out)
+	case dtype.Q4_K:
+		return compute.MatMulMatQ4_KInto(raw, rows, cols, x, batch, out)
+	case dtype.Q5_K:
+		return compute.MatMulMatQ5_KInto(raw, rows, cols, x, batch, out)
+	case dtype.Q6_K:
+		return compute.MatMulMatQ6_KInto(raw, rows, cols, x, batch, out)
+	case dtype.Q8_K:
+		return compute.MatMulMatQ8_KInto(raw, rows, cols, x, batch, out)
 	default:
 		f32, err := store.Floats(name)
 		if err != nil {

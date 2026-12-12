@@ -12,6 +12,7 @@ type Store struct {
 	reader *format.Reader
 	raw    map[string][]byte
 	floats map[string][]float32
+	info   map[string]*format.TensorInfo
 }
 
 // New creates a weight store backed by a GGUF reader.
@@ -20,6 +21,7 @@ func New(r *format.Reader) *Store {
 		reader: r,
 		raw:    make(map[string][]byte),
 		floats: make(map[string][]float32),
+		info:   make(map[string]*format.TensorInfo),
 	}
 }
 
@@ -34,7 +36,7 @@ func (s *Store) Raw(name string) ([]byte, error) {
 		return b, nil
 	}
 
-	info, err := s.reader.TensorInfo(name)
+	info, err := s.Info(name)
 	if err != nil {
 		return nil, err
 	}
@@ -49,9 +51,19 @@ func (s *Store) Raw(name string) ([]byte, error) {
 	return b, nil
 }
 
-// Info returns the tensor description.
+// Info returns the tensor description (cached).
 func (s *Store) Info(name string) (*format.TensorInfo, error) {
-	return s.reader.TensorInfo(name)
+	if info, ok := s.info[name]; ok {
+		return info, nil
+	}
+
+	info, err := s.reader.TensorInfo(name)
+	if err != nil {
+		return nil, err
+	}
+	s.info[name] = info
+
+	return info, nil
 }
 
 // Floats loads and dequantizes a tensor (norm weights, etc.).
@@ -60,7 +72,7 @@ func (s *Store) Floats(name string) ([]float32, error) {
 		return f, nil
 	}
 
-	info, err := s.reader.TensorInfo(name)
+	info, err := s.Info(name)
 	if err != nil {
 		return nil, err
 	}

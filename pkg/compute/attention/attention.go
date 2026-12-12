@@ -141,7 +141,5 @@ func attentionOneHeadHV(dst, q, k, v, headScores []float32, h, groupSize, seqLen
 	outOff := h * vDim
 	vStride := nKVHeads * vDim
 	vBase := kvHead * vDim
-	for i := range vDim {
-		dst[outOff+i] = vec.DotStride(headScores, v, vBase+i, vStride, seqLen)
-	}
+	vec.DotStrideBlock(dst[outOff:outOff+vDim], headScores, v, vBase, vStride, seqLen)
 }

@@ -35,15 +35,15 @@ type Config struct {
 	ExpertGroups      int            // expert_group_count; 0/1 = no group mask
 	ExpertGroupsUsed  int            // expert_group_used_count
 	// YaRN-scaled RoPE
-	RopeFreqScale   float32
-	RopeAttnFactor  float32
-	RopeYarnLogMul  float32
-	RopeOrigCtx     int     // rope.scaling.original_context_length
-	RopeBetaFast    float32 // default 32
-	RopeBetaSlow    float32 // default 1
-	RopeExtFactor   float32 // yarn extrapolate mix; 1 when scaling active
-	AttnScale       float32 // precomputed kq_scale
-	yarnFactors     []float32
+	RopeFreqScale  float32
+	RopeAttnFactor float32
+	RopeYarnLogMul float32
+	RopeOrigCtx    int     // rope.scaling.original_context_length
+	RopeBetaFast   float32 // default 32
+	RopeBetaSlow   float32 // default 1
+	RopeExtFactor  float32 // yarn extrapolate mix; 1 when scaling active
+	AttnScale      float32 // precomputed kq_scale
+	yarnFactors    []float32
 }
 
 // ParseConfig reads deepseek2.*
@@ -386,6 +386,6 @@ func yarnRamp(low, high float32, i0 int) float32 {
 	} else if y > 1 {
 		y = 1
 	}
-	
+
 	return 1 - y
 }

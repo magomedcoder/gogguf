@@ -24,7 +24,7 @@ jobs:
       - name: Build CPU binaries
         run: |
           set -euo pipefail
-          mkdir -p dist
+          mkdir -p dist build
           ver="${GITHUB_REF_NAME:-dev}"
           for t in \
             linux/amd64 \
@@ -36,13 +36,20 @@ jobs:
           do
             goos=${t%/*}
             goarch=${t#*/}
-            out="gogguf-${ver}-${goos}-${goarch}"
+            name="gogguf-${ver}-${goos}-${goarch}"
+            bin="gogguf"
             if [ "$goos" = windows ]; then
-              out="${out}.exe"
+              bin="gogguf.exe"
             fi
-            echo "building $out"
-            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="-s -w" -o "dist/$out" ./cmd/gogguf
-            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="-s -w" -o "dist/tools-${ver}-${goos}-${goarch}$([ "$goos" = windows ] && echo .exe)" ./cmd/tools
+            echo "building $name"
+            rm -rf "build/$name"
+            mkdir -p "build/$name"
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="-s -w" -o "build/$name/$bin" ./cmd/gogguf
+            if [ "$goos" = windows ]; then
+              (cd build && zip -qr "../dist/${name}.zip" "$name")
+            else
+              tar -C build -czf "dist/${name}.tar.gz" "$name"
+            fi
           done
           (cd dist && sha256sum * > SHA256SUMS)
 

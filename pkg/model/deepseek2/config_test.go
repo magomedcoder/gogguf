@@ -105,7 +105,7 @@ func TestParseConfigNextnGatingGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	if cfg.NumLayers != 60 {
 		t.Fatalf("NumLayers=%d want 60 (61-1 nextn)", cfg.NumLayers)
 	}

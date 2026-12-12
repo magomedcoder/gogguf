@@ -67,3 +67,38 @@ func TestMatMulMatQ8_0MatchesVec(t *testing.T) {
 		}
 	}
 }
+
+func TestMatMulMatQ4_0MatchesVec(t *testing.T) {
+	rows, cols, batch := 2, 32, 2
+	raw := make([]byte, rows*quant.BlockQ4_0Size)
+	for r := range rows {
+		off := r * quant.BlockQ4_0Size
+		binary.LittleEndian.PutUint16(raw[off:off+2], 0x3c00) // scale=1
+		for i := range quant.QK4_0 / 2 {
+			raw[off+2+i] = byte((r+1)&0x0F | (((r + 2) & 0x0F) << 4))
+		}
+	}
+
+	x := make([]float32, batch*cols)
+	for i := range x {
+		x[i] = float32(i%5) * 0.25
+	}
+
+	outB := make([]float32, batch*rows)
+	out1 := make([]float32, rows)
+	if err := MatMulMatQ4_0Into(raw, rows, cols, x, batch, outB); err != nil {
+		t.Fatal(err)
+	}
+
+	for b := range batch {
+		if err := MatMulVecQ4_0Into(raw, rows, cols, x[b*cols:(b+1)*cols], out1); err != nil {
+			t.Fatal(err)
+		}
+
+		for r := range rows {
+			if math.Abs(float64(outB[b*rows+r]-out1[r])) > 1e-5 {
+				t.Fatalf("b=%d r=%d: batch=%v vec=%v", b, r, outB[b*rows+r], out1[r])
+			}
+		}
+	}
+}

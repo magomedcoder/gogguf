@@ -86,6 +86,16 @@ var (
 	MatMulMatInto       = matmul.MatMulMatInto
 	MatMulMatQ8_0Into   = matmul.MatMulMatQ8_0Into
 	MatMulMatQ8_1Into   = matmul.MatMulMatQ8_1Into
+	MatMulMatQ4_0Into   = matmul.MatMulMatQ4_0Into
+	MatMulMatQ4_1Into   = matmul.MatMulMatQ4_1Into
+	MatMulMatQ5_0Into   = matmul.MatMulMatQ5_0Into
+	MatMulMatQ5_1Into   = matmul.MatMulMatQ5_1Into
+	MatMulMatQ2_KInto   = matmul.MatMulMatQ2_KInto
+	MatMulMatQ3_KInto   = matmul.MatMulMatQ3_KInto
+	MatMulMatQ4_KInto   = matmul.MatMulMatQ4_KInto
+	MatMulMatQ5_KInto   = matmul.MatMulMatQ5_KInto
+	MatMulMatQ6_KInto   = matmul.MatMulMatQ6_KInto
+	MatMulMatQ8_KInto   = matmul.MatMulMatQ8_KInto
 	MatMulMatViaVecInto = matmul.MatMulMatViaVecInto
 	MatMulColMajorInto  = attention.MatMulColMajorInto
 

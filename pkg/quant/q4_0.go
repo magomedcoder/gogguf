@@ -79,10 +79,12 @@ func DotBlockQ4_0(block []byte, x []float32) (float32, error) {
 	}
 
 	d := FP16ToFP32(binary.LittleEndian.Uint16(block[0:2]))
+	qs := block[2:]
 	var sum float32
-	for i := range QK4_0 {
-		q := (block[2+i/2] >> (4 * (i % 2))) & 0x0F
-		sum += d * float32(int(q)-8) * x[i]
+	for i := 0; i < QK4_0; i += 2 {
+		b := qs[i/2]
+		sum += d * float32(int(b&0x0F)-8) * x[i]
+		sum += d * float32(int(b>>4)-8) * x[i+1]
 	}
 
 	return sum, nil

@@ -78,3 +78,8 @@ func DotBlockQ8_0(block []byte, x []float32) (float32, error) {
 
 	return dotBlockQ8_0(block, x), nil
 }
+
+// DotBlockQ8_0Fast is DotBlockQ8_0 without bounds checks (caller must guarantee sizes)
+func DotBlockQ8_0Fast(block []byte, x []float32) float32 {
+	return dotBlockQ8_0(block, x)
+}

@@ -159,10 +159,7 @@ func (m *Model) forwardBlockBatch(layer, startPos, batch int) error {
 		return err
 	}
 
-	for i := range batch {
-		off := i * embd
-		compute.AddInPlace(x[off:off+embd], h[off:off+embd])
-	}
+	compute.AddInPlace(x[:batch*embd], h[:batch*embd])
 
 	if err := compute.RMSNormBatchInto(h, x, ln.ffnNorm, m.cfg.RMSNormEps, batch, embd); err != nil {
 		return err
@@ -171,10 +168,7 @@ func (m *Model) forwardBlockBatch(layer, startPos, batch int) error {
 	// Fused batch FFN when residency/GPU path is active (keeps gate/up/SwiGLU/down on device).
 	if onGPU && m.residency && !m.decode.GPUKVStale {
 		if err := dispatch.FFNSwiGLUMatGPUInto(m.dev, m.weights, lt.ffnGate, lt.ffnUp, lt.ffnDown, h, h, embd, ffn, batch); err == nil {
-			for i := range batch {
-				off := i * embd
-				compute.AddInPlace(x[off:off+embd], h[off:off+embd])
-			}
+			compute.AddInPlace(x[:batch*embd], h[:batch*embd])
 			return nil
 		}
 	}
@@ -187,19 +181,13 @@ func (m *Model) forwardBlockBatch(layer, startPos, batch int) error {
 		return err
 	}
 
-	for i := range batch {
-		off := i * ffn
-		compute.SwiGLUInPlace(gate[off:off+ffn], up[off:off+ffn])
-	}
+	compute.SwiGLUInPlace(gate[:batch*ffn], up[:batch*ffn])
 
 	if err := m.matmulBatchInto(lt.ffnDown, embd, ffn, gate, h, batch, layer); err != nil {
 		return err
 	}
 
-	for i := range batch {
-		off := i * embd
-		compute.AddInPlace(x[off:off+embd], h[off:off+embd])
-	}
+	compute.AddInPlace(x[:batch*embd], h[:batch*embd])
 
 	return nil
 }

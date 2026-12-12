@@ -70,22 +70,23 @@ func DequantQ4_1Into(dst []float32, data []byte, n int) error {
 	return nil
 }
 
-// DotBlockQ4_1 - dot product of Q4_1 block with float32 vector slice
+// DotBlockQ4_1 - dot product of Q4_1 block with float32 vector slice (fused)
 func DotBlockQ4_1(block []byte, x []float32) (float32, error) {
 	if len(block) < BlockQ4_1Size {
 		return 0, fmt.Errorf("quant: Q4_1 block too short")
 	}
-
 	if len(x) < QK4_1 {
 		return 0, fmt.Errorf("quant: vector shorter than Q4_1")
 	}
 
 	d := FP16ToFP32(binary.LittleEndian.Uint16(block[0:2]))
 	m := FP16ToFP32(binary.LittleEndian.Uint16(block[2:4]))
+	qs := block[4:]
 	var sum float32
-	for i := range QK4_1 {
-		q := (block[4+i/2] >> (4 * (i % 2))) & 0x0F
-		sum += (d*float32(q) + m) * x[i]
+	for i := 0; i < QK4_1; i += 2 {
+		b := qs[i/2]
+		sum += (d*float32(b&0x0F) + m) * x[i]
+		sum += (d*float32(b>>4) + m) * x[i+1]
 	}
 
 	return sum, nil

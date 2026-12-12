@@ -101,21 +101,38 @@ func MatMulVecQ8_0Into(raw []byte, rows, cols int, vec, out []float32) error {
 }
 
 func matMulVecQ8_0Rows(raw []byte, vec, out []float32, rowStart, rowEnd, blocksPerRow int) error {
-	for r := rowStart; r < rowEnd; r++ {
-		var sum float32
-		rowOff := r * blocksPerRow * quant.BlockQ8_0Size
+	const rowTile = 4
+	stride := blocksPerRow * quant.BlockQ8_0Size
+	r := rowStart
+	for ; r+rowTile <= rowEnd; r += rowTile {
+		var s0, s1, s2, s3 float32
+		off0 := r * stride
+		off1 := off0 + stride
+		off2 := off1 + stride
+		off3 := off2 + stride
 		for b := range blocksPerRow {
-			block := raw[rowOff+b*quant.BlockQ8_0Size:]
-			vecOff := b * quant.QK8_0
-			dot, errDot := quant.DotBlockQ8_0(block, vec[vecOff:vecOff+quant.QK8_0])
-			if errDot != nil {
-				return errDot
-			}
-			sum += dot
+			bo := b * quant.BlockQ8_0Size
+			xb := vec[b*quant.QK8_0 : b*quant.QK8_0+quant.QK8_0]
+			s0 += quant.DotBlockQ8_0Fast(raw[off0+bo:], xb)
+			s1 += quant.DotBlockQ8_0Fast(raw[off1+bo:], xb)
+			s2 += quant.DotBlockQ8_0Fast(raw[off2+bo:], xb)
+			s3 += quant.DotBlockQ8_0Fast(raw[off3+bo:], xb)
+		}
+
+		out[r] = s0
+		out[r+1] = s1
+		out[r+2] = s2
+		out[r+3] = s3
+	}
+
+	for ; r < rowEnd; r++ {
+		var sum float32
+		rowOff := r * stride
+		for b := range blocksPerRow {
+			sum += quant.DotBlockQ8_0Fast(raw[rowOff+b*quant.BlockQ8_0Size:], vec[b*quant.QK8_0:b*quant.QK8_0+quant.QK8_0])
 		}
 		out[r] = sum
 	}
-
 	return nil
 }
 

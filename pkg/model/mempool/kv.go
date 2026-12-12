@@ -98,13 +98,11 @@ func (c *KV) AppendN(layer int, k, v []float32, n int) error {
 	c.ensureCap(l.n + n)
 	l = &c.layers[layer]
 
-	for i := range n {
-		off := l.n * c.kvDim
-		src := i * c.kvDim
-		copy(l.k[off:off+c.kvDim], k[src:src+c.kvDim])
-		copy(l.v[off:off+c.kvDim], v[src:src+c.kvDim])
-		l.n++
-	}
+	off := l.n * c.kvDim
+	bytes := n * c.kvDim
+	copy(l.k[off:off+bytes], k[:bytes])
+	copy(l.v[off:off+bytes], v[:bytes])
+	l.n += n
 	return nil
 }
 

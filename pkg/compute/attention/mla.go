@@ -69,9 +69,7 @@ func AttentionMLAAbsorbedInto(dst, q, k, v, scores, wvB []float32, seqLen, nHead
 
 		SoftmaxInPlace(headScores)
 
-		for i := range kvLora {
-			ctx[i] = vec.DotStride(headScores, v, i, kvLora, seqLen)
-		}
+		vec.DotStrideBlock(ctx[:kvLora], headScores, v, 0, kvLora, seqLen)
 
 		// wv_b[h]: out[v] = Σ_k W[k + kvLora*v + kvLora*vHead*h] * ctx[k]
 		base := h * kvLora * vHead

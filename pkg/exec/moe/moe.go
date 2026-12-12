@@ -48,10 +48,7 @@ func Route(logits []float32, p RouteParams) (idxs []int, weights []float32) {
 		return nil, nil
 	}
 
-	k := p.K
-	if k > n {
-		k = n
-	}
+	k := min(p.K, n)
 
 	switch p.Gating {
 	case GatingSigmoid:
@@ -72,7 +69,7 @@ func Route(logits []float32, p RouteParams) (idxs []int, weights []float32) {
 				sel[i] += p.Bias[i]
 			}
 		}
-		
+
 		if p.NGroups > 1 && p.GroupsUsed > 0 && p.NGroups <= n && n%p.NGroups == 0 {
 			maskGroups(sel, p.NGroups, p.GroupsUsed)
 		}
@@ -155,10 +152,10 @@ func maskGroups(sel []float32, nGroups, groupsUsed int) {
 	})
 
 	keep := make([]bool, nGroups)
-	for i := 0; i < groupsUsed; i++ {
+	for i := range groupsUsed {
 		keep[scores[i].g] = true
 	}
-	
+
 	neg := float32(math.Inf(-1))
 	for g := range nGroups {
 		if keep[g] {

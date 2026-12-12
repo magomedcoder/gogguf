@@ -388,8 +388,8 @@ func (v *Adapter) spatialMerge(x []float32, grid int) []float32 {
 		for ox := range outGrid {
 			dst := out[(oy*outGrid+ox)*inDim : (oy*outGrid+ox+1)*inDim]
 			o := 0
-			for my := 0; my < m; my++ {
-				for mx := 0; mx < m; mx++ {
+			for my := range m {
+				for mx := range m {
 					t := (oy*m+my)*grid + (ox*m + mx)
 					copy(dst[o:o+v.embd], x[t*v.embd:(t+1)*v.embd])
 					o += v.embd

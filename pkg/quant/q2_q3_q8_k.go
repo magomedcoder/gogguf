@@ -94,20 +94,48 @@ func DequantQ2_KInto(dst []float32, data []byte, n int) error {
 	return nil
 }
 
-// DotBlockQ2_K - dot product of Q2_K block with 256 float32
+// DotBlockQ2_K - dot product of Q2_K block with 256 float32 (fused)
 func DotBlockQ2_K(block []byte, x []float32) (float32, error) {
+	if len(block) < BlockQ2_KSize {
+		return 0, fmt.Errorf("quant: Q2_K block too short: %d bytes", len(block))
+	}
+
 	if len(x) < QK_K {
 		return 0, fmt.Errorf("quant: vector shorter than Q2_K")
 	}
 
-	w, err := DequantBlockQ2_K(block)
-	if err != nil {
-		return 0, err
-	}
+	scales := block[0:16]
+	q := block[16:80]
+	d := FP16ToFP32(binary.LittleEndian.Uint16(block[80:82]))
+	dmin := FP16ToFP32(binary.LittleEndian.Uint16(block[82:84]))
 
 	var sum float32
-	for i := range QK_K {
-		sum += w[i] * x[i]
+	y := 0
+	is := 0
+	for n := 0; n < QK_K; n += 128 {
+		shift := 0
+		for range 4 {
+			sc := scales[is]
+			is++
+			dl := d * float32(sc&0xF)
+			ml := dmin * float32(sc>>4)
+			for l := range 16 {
+				sum += (dl*float32((q[l]>>shift)&3) - ml) * x[y]
+				y++
+			}
+
+			sc = scales[is]
+			is++
+			dl = d * float32(sc&0xF)
+			ml = dmin * float32(sc>>4)
+			for l := range 16 {
+				sum += (dl*float32((q[l+16]>>shift)&3) - ml) * x[y]
+				y++
+			}
+
+			shift += 2
+		}
+		q = q[32:]
 	}
 
 	return sum, nil
@@ -235,20 +263,53 @@ func DequantQ3_KInto(dst []float32, data []byte, n int) error {
 	return nil
 }
 
-// DotBlockQ3_K - dot product of Q3_K block with 256 float32
+// DotBlockQ3_K - dot product of Q3_K block with 256 float32 (fused).
 func DotBlockQ3_K(block []byte, x []float32) (float32, error) {
+	if len(block) < BlockQ3_KSize {
+		return 0, fmt.Errorf("quant: Q3_K block too short: %d bytes", len(block))
+	}
 	if len(x) < QK_K {
 		return 0, fmt.Errorf("quant: vector shorter than Q3_K")
 	}
 
-	w, err := DequantBlockQ3_K(block)
-	if err != nil {
-		return 0, err
-	}
+	hm := block[0:32]
+	q := block[32:96]
+	scales := unpackQ3KScales(block[96:108])
+	dAll := FP16ToFP32(binary.LittleEndian.Uint16(block[108:110]))
 
 	var sum float32
-	for i := range QK_K {
-		sum += w[i] * x[i]
+	y := 0
+	is := 0
+	m := byte(1)
+	for n := 0; n < QK_K; n += 128 {
+		shift := 0
+		for range 4 {
+			dl := dAll * float32(int(scales[is])-32)
+			is++
+			for l := range 16 {
+				bit := byte(0)
+				if hm[l]&m == 0 {
+					bit = 4
+				}
+				sum += dl * float32(int8((q[l]>>shift)&3)-int8(bit)) * x[y]
+				y++
+			}
+
+			dl = dAll * float32(int(scales[is])-32)
+			is++
+			for l := range 16 {
+				bit := byte(0)
+				if hm[l+16]&m == 0 {
+					bit = 4
+				}
+				sum += dl * float32(int8((q[l+16]>>shift)&3)-int8(bit)) * x[y]
+				y++
+			}
+
+			shift += 2
+			m <<= 1
+		}
+		q = q[32:]
 	}
 
 	return sum, nil
@@ -316,21 +377,20 @@ func DequantQ8_KInto(dst []float32, data []byte, n int) error {
 	return nil
 }
 
-// DotBlockQ8_K - dot product of Q8_K block with 256 float32
+// DotBlockQ8_K - dot product of Q8_K block with 256 float32 (fused).
 func DotBlockQ8_K(block []byte, x []float32) (float32, error) {
+	if len(block) < BlockQ8_KSize {
+		return 0, fmt.Errorf("quant: Q8_K block too short: %d bytes", len(block))
+	}
 	if len(x) < QK_K {
 		return 0, fmt.Errorf("quant: vector shorter than Q8_K")
 	}
 
-	w, err := DequantBlockQ8_K(block)
-	if err != nil {
-		return 0, err
-	}
-
+	d := math.Float32frombits(binary.LittleEndian.Uint32(block[0:4]))
+	qs := block[4 : 4+QK_K]
 	var sum float32
 	for i := range QK_K {
-		sum += w[i] * x[i]
+		sum += d * float32(int8(qs[i])) * x[i]
 	}
-
 	return sum, nil
 }
