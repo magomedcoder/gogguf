@@ -17,7 +17,7 @@ novnni:
 
 // func dotQ8IntAVX2Asm(qw, qx *byte) int32
 // sum_{i=0..31} int8(qw[i])*int8(qx[i]) via VPMOVSXBW + VPMADDWD
-TEXT ·dotQ8IntAVX2Asm(SB), NOSPLIT, $0-24
+TEXT ·dotQ8IntAVX2Asm(SB), NOSPLIT, $0-20
 	MOVQ qw+0(FP), SI
 	MOVQ qx+8(FP), DI
 	VXORPS Y0, Y0, Y0
@@ -48,7 +48,7 @@ TEXT ·dotQ8IntAVX2Asm(SB), NOSPLIT, $0-24
 
 // func dotQ8IntVNNIAsm(qw, qx *byte) int32
 // VPDPBUSD with qw XOR 0x80; then sum -= 128*sum(qx)
-TEXT ·dotQ8IntVNNIAsm(SB), NOSPLIT, $0-24
+TEXT ·dotQ8IntVNNIAsm(SB), NOSPLIT, $0-20
 	MOVQ qw+0(FP), SI
 	MOVQ qx+8(FP), DI
 
