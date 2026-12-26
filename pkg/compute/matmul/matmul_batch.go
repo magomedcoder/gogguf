@@ -60,6 +60,14 @@ func MatMulMatQ8_0Into(raw []byte, rows, cols int, x []float32, batch int, out [
 		return fmt.Errorf("compute: Q8_0 matrix too short")
 	}
 
+	if batch == 1 {
+		return MatMulVecQ8_0Into(raw, rows, cols, x[:cols], out[:rows])
+	}
+
+	if quant.Q8_0GEMVUsesQuantActs() {
+		return matMulMatQ8_0QuantActs(raw, rows, cols, x, batch, out, blocksPerRow)
+	}
+
 	cvec.ParallelForRows(rows, func(rowStart, rowEnd int) {
 		var w [quant.QK8_0]float32
 		for r := rowStart; r < rowEnd; r++ {
@@ -70,10 +78,6 @@ func MatMulMatQ8_0Into(raw []byte, rows, cols int, x []float32, batch int, out [
 			for blk := range blocksPerRow {
 				block := raw[rowOff+blk*quant.BlockQ8_0Size:]
 				vecOff := blk * quant.QK8_0
-				if batch == 1 {
-					out[r] += quant.DotBlockQ8_0Fast(block, x[vecOff:vecOff+quant.QK8_0])
-					continue
-				}
 				// Prefill: dequant weight block once, then SIMD-dot all tokens.
 				d := quant.FP16ToFP32(uint16(block[0]) | uint16(block[1])<<8)
 				qs := block[2:]
@@ -86,6 +90,29 @@ func MatMulMatQ8_0Into(raw []byte, rows, cols int, x []float32, batch int, out [
 			}
 		}
 	})
+	return nil
+}
+
+func matMulMatQ8_0QuantActs(raw []byte, rows, cols int, x []float32, batch int, out []float32, blocksPerRow int) error {
+	rowBytes := blocksPerRow * quant.BlockQ8_0Size
+	xQ := getQ8Buf(batch * rowBytes)
+	defer putQ8Buf(xQ)
+	for b := range batch {
+		if err := quant.QuantizeQ8_0Into(xQ[b*rowBytes:], x[b*cols:], cols); err != nil {
+			return err
+		}
+	}
+
+	cvec.ParallelForRows(rows, func(rowStart, rowEnd int) {
+		stride := rowBytes
+		for r := rowStart; r < rowEnd; r++ {
+			wRow := raw[r*stride:]
+			for b := range batch {
+				out[b*rows+r] = quant.DotRowQ8_0Q8_0Fast(wRow, xQ[b*rowBytes:], blocksPerRow)
+			}
+		}
+	})
+	
 	return nil
 }
 

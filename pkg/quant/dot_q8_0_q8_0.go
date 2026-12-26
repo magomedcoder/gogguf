@@ -13,9 +13,22 @@ func DotRowQ8_0Q8_0Fast(wRow, xQ []byte, blocksPerRow int) float32 {
 	return dotRowQ8_0Q8_0(wRow, xQ, blocksPerRow)
 }
 
+// GemvQ8_0Q8_0Tile4 writes 4 row dots of Q8_0 weights vs one Q8_0 activation row.
+// stride is bytes between consecutive weight rows (blocksPerRow * BlockQ8_0Size).
+func GemvQ8_0Q8_0Tile4(w []byte, xQ []byte, blocksPerRow, stride int, out []float32) {
+	gemvQ8_0Q8_0Tile4(w, xQ, blocksPerRow, stride, out)
+}
+
+// Q8_0GEMVUsesQuantActs reports whether MatMulVec Q8_0 quantizes activations to Q8_0.
+func Q8_0GEMVUsesQuantActs() bool {
+	return q8GEMVQuantActs
+}
+
 var (
-	dotBlockQ8_0Q8_0 = dotBlockQ8_0Q8_0Go
-	dotRowQ8_0Q8_0   = dotRowQ8_0Q8_0Go
+	dotBlockQ8_0Q8_0  = dotBlockQ8_0Q8_0Go
+	dotRowQ8_0Q8_0    = dotRowQ8_0Q8_0Go
+	gemvQ8_0Q8_0Tile4 = gemvQ8_0Q8_0Tile4Go
+	q8GEMVQuantActs   bool
 )
 
 func dotBlockQ8_0Q8_0Go(w, x []byte) float32 {
@@ -39,4 +52,11 @@ func dotRowQ8_0Q8_0Go(wRow, xQ []byte, blocksPerRow int) float32 {
 	}
 
 	return sum
+}
+
+func gemvQ8_0Q8_0Tile4Go(w []byte, xQ []byte, blocksPerRow, stride int, out []float32) {
+	out[0] = dotRowQ8_0Q8_0(w, xQ, blocksPerRow)
+	out[1] = dotRowQ8_0Q8_0(w[stride:], xQ, blocksPerRow)
+	out[2] = dotRowQ8_0Q8_0(w[2*stride:], xQ, blocksPerRow)
+	out[3] = dotRowQ8_0Q8_0(w[3*stride:], xQ, blocksPerRow)
 }

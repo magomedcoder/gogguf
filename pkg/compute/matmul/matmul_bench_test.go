@@ -19,3 +19,18 @@ func BenchmarkMatMulVec(b *testing.B) {
 		_, _ = MatMulVec(matrix, rows, cols, vec)
 	}
 }
+
+func BenchmarkMatMulVecQ8_0(b *testing.B) {
+	cols, rows := 2048, 2048
+	raw := make([]byte, rows*(cols/32)*34)
+	vec := make([]float32, cols)
+	out := make([]float32, rows)
+	for i := range vec {
+		vec[i] = 0.01
+	}
+	b.ResetTimer()
+	
+	for range b.N {
+		_ = MatMulVecQ8_0Into(raw, rows, cols, vec, out)
+	}
+}

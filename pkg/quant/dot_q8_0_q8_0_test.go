@@ -58,6 +58,63 @@ func TestDotQ8_0Q8_0MatchesFloat(t *testing.T) {
 	}
 }
 
+func TestQuantizeQ8_0AVX2MatchesRoundTrip(t *testing.T) {
+	const n = 8 * QK8_0
+	x := make([]float32, n)
+	for i := range x {
+		x[i] = float32((i*17)%31-15) * 0.11
+	}
+
+	dst := make([]byte, (n/QK8_0)*BlockQ8_0Size)
+	if err := QuantizeQ8_0Into(dst, x, n); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := DequantQ8_0(dst, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range n {
+		if math.Abs(float64(got[i]-x[i])) > 0.4 {
+			t.Fatalf("i=%d got=%v want≈%v", i, got[i], x[i])
+		}
+	}
+}
+
+func TestGemvQ8_0Q8_0Tile4MatchesRows(t *testing.T) {
+	const nBlocks = 8
+	stride := nBlocks * BlockQ8_0Size
+	w := make([]byte, 4*stride)
+	x := make([]float32, nBlocks*QK8_0)
+	for r := range 4 {
+		for b := range nBlocks {
+			off := r*stride + b*BlockQ8_0Size
+			binary.LittleEndian.PutUint16(w[off:], 0x3c00)
+			for i := range QK8_0 {
+				w[off+2+i] = byte(int8((r+b+i)%9 - 4))
+			}
+		}
+	}
+	for i := range x {
+		x[i] = float32(i%7)*0.15 - 0.4
+	}
+
+	xQ := make([]byte, nBlocks*BlockQ8_0Size)
+	if err := QuantizeQ8_0Into(xQ, x, len(x)); err != nil {
+		t.Fatal(err)
+	}
+
+	var tile [4]float32
+	GemvQ8_0Q8_0Tile4(w, xQ, nBlocks, stride, tile[:])
+	for r := range 4 {
+		want := DotRowQ8_0Q8_0Fast(w[r*stride:], xQ, nBlocks)
+		if math.Abs(float64(tile[r]-want)) > 1e-3 {
+			t.Fatalf("row %d tile=%v row=%v", r, tile[r], want)
+		}
+	}
+}
+
 func TestDotRowQ8_0Q8_0(t *testing.T) {
 	const nBlocks = 8
 	w := make([]byte, nBlocks*BlockQ8_0Size)

@@ -77,7 +77,8 @@ func MatMulVecQ8_0(raw []byte, rows, cols int, vec []float32) ([]float32, error)
 }
 
 // MatMulVecQ8_0Into writes Q8_0 matmul to out [rows].
-// Uses float*Q8 AVX2 with a multi-block row kernel (Q8*Q8/VNNI kept for GEMM / future).
+// On AVX2+F16C: quantize vec to Q8_0 once, then Q8*Q8 GEMV (AVX-VNNI when present).
+// Otherwise: float*Q8 AVX2 with a 4-row tile.
 func MatMulVecQ8_0Into(raw []byte, rows, cols int, vec, out []float32) error {
 	if len(vec) != cols {
 		return fmt.Errorf("compute: len(vec)=%d, cols=%d", len(vec), cols)
@@ -97,9 +98,45 @@ func MatMulVecQ8_0Into(raw []byte, rows, cols int, vec, out []float32) error {
 		return fmt.Errorf("compute: out too short")
 	}
 
+	if quant.Q8_0GEMVUsesQuantActs() {
+		return matMulVecQ8_0QuantActs(raw, rows, cols, vec, out, blocksPerRow)
+	}
+
 	return cvec.ParallelForRowsErr(rows, func(rowStart, rowEnd int) error {
 		return matMulVecQ8_0Rows(raw, vec, out, rowStart, rowEnd, blocksPerRow)
 	})
+}
+
+func matMulVecQ8_0QuantActs(raw []byte, rows, cols int, vec, out []float32, blocksPerRow int) error {
+	rowBytes := blocksPerRow * quant.BlockQ8_0Size
+	xQ := getQ8Buf(rowBytes)
+	defer putQ8Buf(xQ)
+	if err := quant.QuantizeQ8_0Into(xQ, vec, cols); err != nil {
+		return err
+	}
+
+	return cvec.ParallelForRowsErr(rows, func(rowStart, rowEnd int) error {
+		matMulVecQ8_0RowsQ8(raw, xQ, out, rowStart, rowEnd, blocksPerRow)
+		return nil
+	})
+}
+
+func matMulVecQ8_0RowsQ8(raw, xQ []byte, out []float32, rowStart, rowEnd, blocksPerRow int) {
+	const rowTile = 4
+	stride := blocksPerRow * quant.BlockQ8_0Size
+	r := rowStart
+	var tile [4]float32
+	for ; r+rowTile <= rowEnd; r += rowTile {
+		quant.GemvQ8_0Q8_0Tile4(raw[r*stride:], xQ, blocksPerRow, stride, tile[:])
+		out[r] = tile[0]
+		out[r+1] = tile[1]
+		out[r+2] = tile[2]
+		out[r+3] = tile[3]
+	}
+	
+	for ; r < rowEnd; r++ {
+		out[r] = quant.DotRowQ8_0Q8_0Fast(raw[r*stride:], xQ, blocksPerRow)
+	}
 }
 
 func matMulVecQ8_0Rows(raw []byte, vec, out []float32, rowStart, rowEnd, blocksPerRow int) error {

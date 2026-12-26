@@ -23,11 +23,20 @@ func QuantizeQ8_0Into(dst []byte, x []float32, n int) error {
 		return fmt.Errorf("quant: QuantizeQ8_0 x too short")
 	}
 
+	if blocks == 0 {
+		return nil
+	}
+
+	quantizeQ8_0Blocks(dst, x, blocks)
+	return nil
+}
+
+var quantizeQ8_0Blocks = quantizeQ8_0BlocksGo
+
+func quantizeQ8_0BlocksGo(dst []byte, x []float32, blocks int) {
 	for b := range blocks {
 		quantizeBlockQ8_0(dst[b*BlockQ8_0Size:], x[b*QK8_0:])
 	}
-
-	return nil
 }
 
 func quantizeBlockQ8_0(dst []byte, x []float32) {

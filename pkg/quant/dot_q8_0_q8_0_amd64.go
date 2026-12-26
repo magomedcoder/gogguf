@@ -5,34 +5,18 @@ package quant
 import "encoding/binary"
 
 func init() {
-	if cpuHasAVX2() {
+	if cpuHasAVX2() && cpuHasF16C() {
 		dotBlockQ8_0Q8_0 = dotBlockQ8_0Q8_0AVX2
-		// Prefer block-AVX2 + Go row loop over full-row F16C asm: measured faster
-		// on i5-14400F (avoids per-block VCVTPH2PS + serial hsum in one big kernel).
-		dotRowQ8_0Q8_0 = dotRowQ8_0Q8_0AVX2Blocks
+		dotRowQ8_0Q8_0 = dotRowQ8_0Q8_0AVX2
+		gemvQ8_0Q8_0Tile4 = gemvQ8_0Q8_0Tile4AVX2
+		q8GEMVQuantActs = true
 	}
-	if cpuHasAVXVNNI() {
+	if cpuHasAVXVNNI() && cpuHasF16C() {
 		dotBlockQ8_0Q8_0 = dotBlockQ8_0Q8_0VNNI
-		dotRowQ8_0Q8_0 = dotRowQ8_0Q8_0VNNIBlocks
+		dotRowQ8_0Q8_0 = dotRowQ8_0Q8_0VNNI
+		gemvQ8_0Q8_0Tile4 = gemvQ8_0Q8_0Tile4VNNI
+		q8GEMVQuantActs = true
 	}
-}
-
-func dotRowQ8_0Q8_0AVX2Blocks(wRow, xQ []byte, nBlocks int) float32 {
-	var sum float32
-	for b := range nBlocks {
-		off := b * BlockQ8_0Size
-		sum += dotBlockQ8_0Q8_0AVX2(wRow[off:], xQ[off:])
-	}
-	return sum
-}
-
-func dotRowQ8_0Q8_0VNNIBlocks(wRow, xQ []byte, nBlocks int) float32 {
-	var sum float32
-	for b := range nBlocks {
-		off := b * BlockQ8_0Size
-		sum += dotBlockQ8_0Q8_0VNNI(wRow[off:], xQ[off:])
-	}
-	return sum
 }
 
 func dotBlockQ8_0Q8_0AVX2(w, x []byte) float32 {
@@ -63,6 +47,22 @@ func dotRowQ8_0Q8_0VNNI(wRow, xQ []byte, nBlocks int) float32 {
 	return dotRowQ8_0Q8_0VNNIAsm(&wRow[0], &xQ[0], nBlocks)
 }
 
+func gemvQ8_0Q8_0Tile4AVX2(w []byte, xQ []byte, nBlocks, stride int, out []float32) {
+	if nBlocks == 0 {
+		out[0], out[1], out[2], out[3] = 0, 0, 0, 0
+		return
+	}
+	gemvQ8_0Q8_0Tile4AVX2Asm(&w[0], &xQ[0], nBlocks, stride, &out[0])
+}
+
+func gemvQ8_0Q8_0Tile4VNNI(w []byte, xQ []byte, nBlocks, stride int, out []float32) {
+	if nBlocks == 0 {
+		out[0], out[1], out[2], out[3] = 0, 0, 0, 0
+		return
+	}
+	gemvQ8_0Q8_0Tile4VNNIAsm(&w[0], &xQ[0], nBlocks, stride, &out[0])
+}
+
 //go:noescape
 func cpuHasAVXVNNI() bool
 
@@ -77,3 +77,9 @@ func dotRowQ8_0Q8_0AVX2Asm(w, x *byte, nBlocks int) float32
 
 //go:noescape
 func dotRowQ8_0Q8_0VNNIAsm(w, x *byte, nBlocks int) float32
+
+//go:noescape
+func gemvQ8_0Q8_0Tile4AVX2Asm(w, x *byte, nBlocks, stride int, out *float32)
+
+//go:noescape
+func gemvQ8_0Q8_0Tile4VNNIAsm(w, x *byte, nBlocks, stride int, out *float32)
