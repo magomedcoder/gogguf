@@ -133,7 +133,7 @@ func matMulVecQ8_0RowsQ8(raw, xQ []byte, out []float32, rowStart, rowEnd, blocks
 		out[r+2] = tile[2]
 		out[r+3] = tile[3]
 	}
-	
+
 	for ; r < rowEnd; r++ {
 		out[r] = quant.DotRowQ8_0Q8_0Fast(raw[r*stride:], xQ, blocksPerRow)
 	}

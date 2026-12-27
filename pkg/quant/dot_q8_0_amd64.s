@@ -101,7 +101,7 @@ nof16c:
 	RET
 
 // func dotRowQ8_0FloatAVX2Asm(raw *byte, x *float32, nBlocks int) float32
-// Multi-block float*Q8 with F16C scale + dual FMA accumulators (cuts Go↔asm).
+// Multi-block float*Q8 with F16C scale + dual FMA accumulators (cuts Go<->asm).
 TEXT ·dotRowQ8_0FloatAVX2Asm(SB), NOSPLIT, $0-28
 	MOVQ raw+0(FP), SI
 	MOVQ x+8(FP), DI

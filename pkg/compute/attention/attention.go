@@ -127,13 +127,13 @@ func attentionOneHeadHV(dst, q, k, v, headScores []float32, h, groupSize, seqLen
 	kvHead := h / groupSize
 	qOff := h * kDim
 
-	for t := range seqLen {
-		kOff := t*nKVHeads*kDim + kvHead*kDim
-		s := float64(vec.Dot(q[qOff:qOff+kDim], k[kOff:kOff+kDim]) * scale)
-		if useCap {
-			s = capF * math.Tanh(s/capF)
+	kStride := nKVHeads * kDim
+	kOff := kvHead * kDim
+	vec.ScoresQKInto(headScores, q[qOff:qOff+kDim], k, kOff, kStride, kDim, seqLen, scale)
+	if useCap {
+		for t := range seqLen {
+			headScores[t] = float32(capF * math.Tanh(float64(headScores[t])/capF))
 		}
-		headScores[t] = float32(s)
 	}
 
 	SoftmaxInPlace(headScores)

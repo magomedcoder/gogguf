@@ -29,8 +29,23 @@ func BenchmarkMatMulVecQ8_0(b *testing.B) {
 		vec[i] = 0.01
 	}
 	b.ResetTimer()
-	
+
 	for range b.N {
 		_ = MatMulVecQ8_0Into(raw, rows, cols, vec, out)
+	}
+}
+
+func BenchmarkMatMulMatQ8_0(b *testing.B) {
+	cols, rows, batch := 2048, 2048, 32
+	raw := make([]byte, rows*(cols/32)*34)
+	x := make([]float32, batch*cols)
+	out := make([]float32, batch*rows)
+	for i := range x {
+		x[i] = 0.01
+	}
+	b.ResetTimer()
+	
+	for range b.N {
+		_ = MatMulMatQ8_0Into(raw, rows, cols, x, batch, out)
 	}
 }

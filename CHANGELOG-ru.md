@@ -2,6 +2,8 @@
 
 ## dev
 - CPU: Q8_0 GEMV квантует активации в Q8 один раз, затем 4-row Q8*Q8 (AVX-VNNI / AVX2); SIMD `QuantizeQ8_0`. Decode ~+20% на Qwen3 Q8_0 (i5-14400F).
+- Prefill: Q8_0 `MatMulMat` - тайл GEMM 4 ряда * 2 токена Q8*Q8 (веса переиспользуются по токенам). `-b 32` заметно выше старого цикла dequant-once.
+- Attention: AVX2 `ScoresQKInto` (strided K) и `DotStrideBlock`. Фикстуры Qwen3 обновлены; greedy 50 без изменений.
 
 ## v0.1.1 - 16 декабря 2026
 

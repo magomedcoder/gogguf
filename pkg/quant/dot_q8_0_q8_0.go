@@ -19,6 +19,12 @@ func GemvQ8_0Q8_0Tile4(w []byte, xQ []byte, blocksPerRow, stride int, out []floa
 	gemvQ8_0Q8_0Tile4(w, xQ, blocksPerRow, stride, out)
 }
 
+// GemmQ8_0Q8_0Tile4 writes 4 weight-row dots against nBatch quantized activation rows.
+// xQ layout: token b at b*xStride. out layout: out[b*outStride+r] for r in 0..3.
+func GemmQ8_0Q8_0Tile4(w, xQ []byte, blocksPerRow, wStride, xStride, nBatch int, out []float32, outStride int) {
+	gemmQ8_0Q8_0Tile4(w, xQ, blocksPerRow, wStride, xStride, nBatch, out, outStride)
+}
+
 // Q8_0GEMVUsesQuantActs reports whether MatMulVec Q8_0 quantizes activations to Q8_0.
 func Q8_0GEMVUsesQuantActs() bool {
 	return q8GEMVQuantActs
@@ -28,6 +34,7 @@ var (
 	dotBlockQ8_0Q8_0  = dotBlockQ8_0Q8_0Go
 	dotRowQ8_0Q8_0    = dotRowQ8_0Q8_0Go
 	gemvQ8_0Q8_0Tile4 = gemvQ8_0Q8_0Tile4Go
+	gemmQ8_0Q8_0Tile4 = gemmQ8_0Q8_0Tile4Go
 	q8GEMVQuantActs   bool
 )
 
@@ -59,4 +66,15 @@ func gemvQ8_0Q8_0Tile4Go(w []byte, xQ []byte, blocksPerRow, stride int, out []fl
 	out[1] = dotRowQ8_0Q8_0(w[stride:], xQ, blocksPerRow)
 	out[2] = dotRowQ8_0Q8_0(w[2*stride:], xQ, blocksPerRow)
 	out[3] = dotRowQ8_0Q8_0(w[3*stride:], xQ, blocksPerRow)
+}
+
+func gemmQ8_0Q8_0Tile4Go(w, xQ []byte, blocksPerRow, wStride, xStride, nBatch int, out []float32, outStride int) {
+	var tile [4]float32
+	for b := range nBatch {
+		gemvQ8_0Q8_0Tile4(w, xQ[b*xStride:], blocksPerRow, wStride, tile[:])
+		out[b*outStride+0] = tile[0]
+		out[b*outStride+1] = tile[1]
+		out[b*outStride+2] = tile[2]
+		out[b*outStride+3] = tile[3]
+	}
 }

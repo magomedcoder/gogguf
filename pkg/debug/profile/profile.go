@@ -337,15 +337,19 @@ func (r Report) FormatHints() string {
 		if row.Op == "matmul" && row.Pct >= 70 {
 			b.WriteString("- matmul ≥70%: gap vs llama.cpp is mostly quant GEMV/GEMM kernels (AVX-512/VNNI, pack+SIMD batch), not glue.\n")
 		}
+		
 		if row.Op == "layer_gpu" && row.Pct >= 70 {
 			b.WriteString("- layer_gpu ≥70%: wall time is fused device layers; compare Nsight / llama-bench tg, check sync and occupancy.\n")
 		}
+
 		if row.Op == "sync" && row.Pct >= 10 {
-			b.WriteString("- sync ≥10%: host↔device copies or GPU idle waits; cut PCIe / keep residency.\n")
+			b.WriteString("- sync ≥10%: host<->device copies or GPU idle waits; cut PCIe / keep residency.\n")
 		}
+
 		if row.Op == "attn" && row.Pct >= 15 {
 			b.WriteString("- attn ≥15%: growing with context; QK SIMD / flash path matters more as seqLen rises.\n")
 		}
 	}
+	
 	return b.String()
 }

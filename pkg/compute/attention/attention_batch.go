@@ -49,10 +49,7 @@ func AttentionScoresBatchCausalInto(dst, q, k, v, scores []float32, pastLen, bat
 			kvHead := h / groupSize
 			qOff := qBase + h*headDim
 
-			for t := range causalEnd {
-				kOff := t*kvDim + kvHead*headDim
-				headScores[t] = vec.Dot(q[qOff:qOff+headDim], k[kOff:kOff+headDim]) * scale
-			}
+			vec.ScoresQKInto(headScores, q[qOff:qOff+headDim], k, kvHead*headDim, kvDim, headDim, causalEnd, scale)
 
 			SoftmaxInPlace(headScores)
 

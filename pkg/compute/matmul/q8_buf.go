@@ -19,6 +19,6 @@ func putQ8Buf(b []byte) {
 	if b == nil {
 		return
 	}
-	
+
 	q8BufPool.Put(b[:cap(b)])
 }

@@ -34,13 +34,16 @@ func TestMatMulMatIntoMatchesVec(t *testing.T) {
 }
 
 func TestMatMulMatQ8_0MatchesVec(t *testing.T) {
-	rows, cols, batch := 2, 32, 2
-	raw := make([]byte, rows*quant.BlockQ8_0Size)
+	rows, cols, batch := 9, 64, 5
+	blocks := cols / quant.QK8_0
+	raw := make([]byte, rows*blocks*quant.BlockQ8_0Size)
 	for r := range rows {
-		off := r * quant.BlockQ8_0Size
-		binary.LittleEndian.PutUint16(raw[off:off+2], 0x3c00) // scale=1
-		for i := range quant.QK8_0 {
-			raw[off+2+i] = byte(int8(r + 1))
+		for blk := range blocks {
+			off := (r*blocks + blk) * quant.BlockQ8_0Size
+			binary.LittleEndian.PutUint16(raw[off:off+2], 0x3c00) // scale=1
+			for i := range quant.QK8_0 {
+				raw[off+2+i] = byte(int8((r+blk+i)%7 - 3))
+			}
 		}
 	}
 

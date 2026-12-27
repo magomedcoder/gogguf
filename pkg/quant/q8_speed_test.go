@@ -28,7 +28,7 @@ func TestQ8Q8RowMatchesScalar(t *testing.T) {
 	for b := range nBlocks {
 		want += dotBlockQ8_0Q8_0Go(raw[b*BlockQ8_0Size:], xQ[b*BlockQ8_0Size:])
 	}
-	
+
 	if math.Abs(float64(got-want)) > 1e-3 {
 		t.Fatalf("asm/simd row=%v scalar=%v", got, want)
 	}

@@ -2,6 +2,8 @@
 
 ## dev
 - CPU: Q8_0 GEMV quantizes activations to Q8 once, then 4-row Q8*Q8 (AVX-VNNI / AVX2); SIMD `QuantizeQ8_0`. Decode ~+20% on Qwen3 Q8_0 (i5-14400F).
+- Prefill: Q8_0 `MatMulMat` is a 4-row * 2-token Q8*Q8 GEMM tile (weights reused across tokens). `-b 32` well above the old dequant-once loop.
+- Attention: AVX2 `ScoresQKInto` (strided K) and `DotStrideBlock`. Qwen3 fixtures refreshed; greedy 50 unchanged.
 
 ## v0.1.1 - 16 December 2026
 

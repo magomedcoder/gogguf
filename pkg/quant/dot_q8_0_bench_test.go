@@ -81,7 +81,7 @@ func BenchmarkGemvQ8_0Q8_0Tile4(b *testing.B) {
 	for i := range x {
 		x[i] = 0.1
 	}
-	
+
 	xQ := make([]byte, stride)
 	_ = QuantizeQ8_0Into(xQ, x, len(x))
 	var out [4]float32

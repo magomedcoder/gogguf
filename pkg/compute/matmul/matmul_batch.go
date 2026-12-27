@@ -2,6 +2,7 @@ package matmul
 
 import (
 	"fmt"
+
 	cvec "github.com/magomedcoder/gogguf/pkg/compute/vec"
 
 	"github.com/magomedcoder/gogguf/pkg/quant"
@@ -36,7 +37,7 @@ func MatMulMatInto(matrix []float32, rows, cols int, x []float32, batch int, out
 	return nil
 }
 
-// MatMulMatQ8_0Into - Q8_0 prefill GEMM: one DotRow per (row, token) with multi-block AVX2.
+// MatMulMatQ8_0Into - Q8_0 prefill: quantize activations, then 4-row * 2-token Q8*Q8 GEMM.
 func MatMulMatQ8_0Into(raw []byte, rows, cols int, x []float32, batch int, out []float32) error {
 	if batch < 1 {
 		return fmt.Errorf("compute: batch=%d", batch)
@@ -105,14 +106,19 @@ func matMulMatQ8_0QuantActs(raw []byte, rows, cols int, x []float32, batch int, 
 
 	cvec.ParallelForRows(rows, func(rowStart, rowEnd int) {
 		stride := rowBytes
-		for r := rowStart; r < rowEnd; r++ {
+		r := rowStart
+		for ; r+4 <= rowEnd; r += 4 {
+			quant.GemmQ8_0Q8_0Tile4(raw[r*stride:], xQ, blocksPerRow, stride, rowBytes, batch, out[r:], rows)
+		}
+		
+		for ; r < rowEnd; r++ {
 			wRow := raw[r*stride:]
 			for b := range batch {
 				out[b*rows+r] = quant.DotRowQ8_0Q8_0Fast(wRow, xQ[b*rowBytes:], blocksPerRow)
 			}
 		}
 	})
-	
+
 	return nil
 }
 
